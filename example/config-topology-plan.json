@@ -1,0 +1,14 @@
+{
+  "project": "Config-Workbench",
+  "devices": [
+    {"name":"VPCS_1","model":"VPCS"},
+    {"name":"RouterA","model":"MSR36-20"},
+    {"name":"RouterB","model":"MSR36-20"},
+    {"name":"VPCS_2","model":"VPCS"}
+  ],
+  "links": [
+    {"a_node":"VPCS_1","a_port":"GE_0/1","b_node":"RouterA","b_port":"GE_0/0"},
+    {"a_node":"RouterA","a_port":"GE_0/1","b_node":"RouterB","b_port":"GE_0/0"},
+    {"a_node":"RouterB","a_port":"GE_0/1","b_node":"VPCS_2","b_port":"GE_0/1"}
+  ]
+}

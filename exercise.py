@@ -19,7 +19,7 @@ import topology
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
          "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect", "hcl_catalog", "hcl_capabilities",
-         "hcl_validate_plan", "hcl_build", "hcl_report_profiles"}
+         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export"}
 
 
 def ensure(ok, message):
@@ -101,6 +101,34 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
             profiles = await s.call_tool("hcl_report_profiles", {})
             ensure(not profiles.isError and profiles.structuredContent["optional"], "报告应保持可选")
             print("通用目录/能力边界/计划预检通过；未选报告也可生成草稿。")
+            settings = json.loads((HERE/"example"/"config-plan.json").read_bytes())
+            cfg_spec = json.loads((HERE/"example"/"config-topology-plan.json").read_bytes())
+            cfg_topo = await s.call_tool("hcl_validate_plan", {"plan":cfg_spec})
+            ensure(not cfg_topo.isError, cfg_topo.content[0].text)
+            cfg_stage = await s.call_tool("hcl_build", {"plan":cfg_spec,
+                                       "plan_sha256":cfg_topo.structuredContent["plan_sha256"]})
+            ensure(not cfg_stage.isError,cfg_stage.content[0].text)
+            cfg_args={"project":cfg_spec["project"],"archive_sha256":cfg_stage.structuredContent["archive_sha256"],
+                      "plan":settings}
+            cfg_preview = await s.call_tool("hcl_config_preview",cfg_args)
+            ensure(not cfg_preview.isError,cfg_preview.content[0].text)
+            cfg = cfg_preview.structuredContent
+            ensure(not list((root/"configs").iterdir()) and
+                   "ip route-static 10.2.0.0 255.255.255.0 10.0.0.2" in cfg["preview_files"]["RouterA.txt"],
+                   "配置预览不符或发生写入")
+            bad = await s.call_tool("hcl_config_export", dict(cfg_args,config_id="Wrong-Config",plan_sha256="0"*64))
+            ensure(bad.isError,"过期预览指纹未拒绝")
+            bundle_cfg=dict(cfg_args,config_id="Config-Example",plan_sha256=cfg["plan_sha256"])
+            cfg_export = await s.call_tool("hcl_config_export",bundle_cfg)
+            ensure(not cfg_export.isError,cfg_export.content[0].text)
+            result=cfg_export.structuredContent
+            with zipfile.ZipFile(root/result["artifact"]) as archive:
+                ensure(archive.testzip() is None and set(archive.namelist()) ==
+                       {"RouterA.txt","RouterB.txt","VPCS_1.txt","VPCS_2.txt","manifest.json"},
+                       "配置压缩包文件核对失败")
+            ensure((await s.call_tool("hcl_config_export",bundle_cfg)).isError,"配置同名覆盖未拒绝")
+            print("隔离配置：预览不写文件；真 SDK 导出 4 台私网配置草稿，仅作人工审查。")
+
             for mode in ("hcl_status", "hcl_launch"):
                 not_enabled = await s.call_tool(mode, {})
                 ensure(not not_enabled.isError and not_enabled.structuredContent["status"]
@@ -189,6 +217,7 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
 
 def isolated_examples(root):
     (root / "staged").mkdir()
+    (root / "configs").mkdir()
     from bounded import folder
     for name in ("demo", "lab12", "lab13", "lab12-unwired"):
         dest = root / "templates" / name

@@ -55,3 +55,5 @@ Thumbs.db
 
 # User-pinned local catalog is runtime data, not part of distributed source
 /catalog/
+/example/configs/*
+!/example/configs/README.txt

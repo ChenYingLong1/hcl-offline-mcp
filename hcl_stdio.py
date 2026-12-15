@@ -12,6 +12,7 @@ from mcp.server.stdio import stdio_server
 from bounded import Refused, local_root, require
 from catalog import DEFAULT_CATALOG, add_catalog_argument, catalog_from_startup
 from capabilities import matrix
+from config_drafts import export as config_export, preview as config_preview
 from plan import build, validate_plan
 import topology
 from report_checklist import checklist
@@ -19,7 +20,7 @@ from report_profiles import LABS, PLACEHOLDERS
 from handoff import open_project
 from local_hcl import add_launch_arguments, configured
 
-TOOL = Server("hcl-offline", version="0.3.0")
+TOOL = Server("hcl-offline", version="0.3.1")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
@@ -41,6 +42,26 @@ PLAN = {"type": "object", "properties": {
     "links": {**CONNECTIONS, "minItems": 0, "maxItems": 256},
 }, "required": ["project", "devices", "links"], "additionalProperties": False}
 
+IPV4 = {"type": "string", "pattern": r"^[0-9.]{7,15}$"}
+CIDR = {"type": "string", "pattern": r"^[0-9.]{7,15}/(?:[1-9]|[1-2][0-9]|30)$"}
+
+
+def strict_object(properties, required):
+    return {"type": "object", "properties": properties, "required": list(required),
+            "additionalProperties": False}
+
+
+MSR_ASSIGNMENT = strict_object({"scene_port": SCENE_PORT, "ipv4": CIDR}, ("scene_port","ipv4"))
+STATIC = strict_object({"destination": CIDR, "next_hop": IPV4}, ("destination","next_hop"))
+CONFIG_DEVICE = {"oneOf": [
+    strict_object({"name":PROJECT, "kind":{"const":"vpcs"}, "ipv4":CIDR, "gateway":IPV4}, ("name","kind","ipv4")),
+    strict_object({"name":PROJECT, "kind":{"const":"msr"},
+                   "interfaces":{"type":"array","minItems":1,"maxItems":3,"items":MSR_ASSIGNMENT},
+                   "routes":{"type":"array","maxItems":12,"items":STATIC}}, ("name","kind","interfaces")),
+]}
+CONFIG_PLAN = strict_object({"devices":{"type":"array","minItems":1,"maxItems":32,"items":CONFIG_DEVICE}}, ("devices",))
+CONFIG_ARGS = {"project":PROJECT, "archive_sha256":HASH, "plan":CONFIG_PLAN}
+
 
 def definition(name, description, extra=None, required=(), writes=False, template=True):
     return types.Tool(
@@ -60,6 +81,11 @@ TOOLS = [
                {"plan": PLAN}, ("plan",), template=False),
     definition("hcl_build", "按刚预检的计划指纹，写入新的隔离拓扑草稿。不会启动或导入到 HCL。",
                {"plan": PLAN, "plan_sha256": HASH}, ("plan", "plan_sha256"), writes=True, template=False),
+    definition("hcl_config_preview", "核对隔离草稿的私网地址和直连下一跳，预览 VPCS 表及 MSR36-20 文本；不会执行。",
+               CONFIG_ARGS, ("project","archive_sha256","plan"), template=False),
+    definition("hcl_config_export", "凭匹配的预览指纹，生成一个不覆盖的文本草稿 ZIP；不是启动文件，不连接设备。",
+               {**CONFIG_ARGS,"config_id":PROJECT,"plan_sha256":HASH},
+               ("project","archive_sha256","plan","config_id","plan_sha256"), writes=True, template=False),
     definition("hcl_report_profiles", "列出可选实验报告核对模板；通用拓扑不依赖这些模板。", template=False),
     definition("hcl_inspect", "读取隔离模板；校验两类节点、清单和每条连线的反向声明。返回源指纹。"),
     definition("hcl_stage", "按源指纹生成不覆盖的 HCL 格式草稿 ZIP，不导入或启动。项目名为输出文件名。",
@@ -83,7 +109,8 @@ TOOLS = [
 DISPATCH = {"hcl_inspect": topology.inspect, "hcl_stage": topology.stage,
             "hcl_evidence_headers": topology.evidence, "hcl_report_checklist": checklist,
             "hcl_open_project": open_project, "hcl_connect": topology.connect,
-            "hcl_validate_plan": validate_plan, "hcl_build": build}
+            "hcl_validate_plan": validate_plan, "hcl_build": build,
+            "hcl_config_preview": config_preview, "hcl_config_export": config_export}
 SCHEMAS = {spec.name: spec.inputSchema for spec in TOOLS}
 
 

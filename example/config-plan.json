@@ -1,0 +1,12 @@
+{
+  "devices":[
+    {"name":"VPCS_1","kind":"vpcs","ipv4":"10.1.0.2/24","gateway":"10.1.0.1"},
+    {"name":"RouterA","kind":"msr","interfaces":[{"scene_port":"GE_0/0","ipv4":"10.1.0.1/24"},
+     {"scene_port":"GE_0/1","ipv4":"10.0.0.1/30"}],
+     "routes":[{"destination":"10.2.0.0/24","next_hop":"10.0.0.2"}]},
+    {"name":"RouterB","kind":"msr","interfaces":[{"scene_port":"GE_0/0","ipv4":"10.0.0.2/30"},
+     {"scene_port":"GE_0/1","ipv4":"10.2.0.1/24"}],
+     "routes":[{"destination":"10.1.0.0/24","next_hop":"10.0.0.1"}]},
+    {"name":"VPCS_2","kind":"vpcs","ipv4":"10.2.0.2/24","gateway":"10.2.0.1"}
+  ]
+}

@@ -4,7 +4,7 @@ from catalog import VERSION
 
 def matrix(catalog):
     return {
-        "api_version": "0.3.0", "hcl_format_subset": VERSION,
+        "api_version": "0.3.1", "hcl_format_subset": VERSION,
         "local_registry_enabled": catalog.registry_sha256 is not None,
         "states": {
             "implemented_offline": "可用 MCP，验证的是声明、文件与输出边界，不是运行状态。",
@@ -31,6 +31,9 @@ def matrix(catalog):
                 {"id": "new_topology", "status": "implemented_offline", "tools": ["hcl_validate_plan", "hcl_build"]},
                 {"id": "explicit_wires", "status": "implemented_offline", "tools": ["hcl_connect"],
                  "scope": "只写显式对端双向声明；不把空口当正确口，不证明已显示。"},
+                {"id": "isolated_device_configuration_drafts", "status": "implemented_offline",
+                 "tools": ["hcl_config_preview", "hcl_config_export"],
+                 "scope": "VPCS 私网 IPv4/网关填写表；MSR36-20 明确的接口私网 IPv4/直连下一跳的静态路由提议。不支持 F1090、运行或应用。"},
                 {"id": "confirm_scene_cli_mapping", "status": "manual_required"},
             ],
             "simulator": [

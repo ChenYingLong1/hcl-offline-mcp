@@ -1,4 +1,4 @@
-# HCL 本机实验助手 · MCP 0.3.0
+# HCL 本机实验助手 · MCP 0.3.1
 
 这是一个通过标准输入输出运行的本地 MCP 服务。它能校验拓扑，按模板重新命名设备、排列坐标，生成 **HCL 格式草稿**，并提供人工打开交接。输出不是实测报告，也不是已经被 HCL 验证可打开的工程。没有安装或注册脚本，不使用 Computer Use，也不点击、键入、剪贴或截取任何 HCL 窗口。
 
@@ -20,6 +20,18 @@
        }
 
 示例中的型号和板卡只是占位符；不要把 deviceInfo.ini 的家族名当成设备精确型号或场景口对照。扩展只允许 router、firewall、switch，最多 24 个型号、每型号 128 个场景口，board 与 resource_version 可省略。用户自行核对文件后可用 PowerShell Get-FileHash -Algorithm SHA256 计算指纹。目录变化后必须重新核对；它不代替厂商认证或实际 HCL 导入。
+
+## 设备配置：预览后导出，不在线执行
+
+使用面向隔离模拟器的结构化配置计划，不是 HCL 运行控制。本仓的 example/config-topology-plan.json 建一份双路由器练习拓扑；example/config-plan.json 提供对应的 RFC1918 私网配置。
+
+1. hcl_validate_plan → hcl_build 生成拓扑草稿。用返回的 project、archive_sha256 和配置计划调用 hcl_config_preview。此时不会写文件。
+2. 预览显示每台设备的文本和 plan_sha256。核对设备/IP/掩码/网关和下一跳后，用相同参数加新 config_id 与 plan_sha256 调 hcl_config_export，保存到工作区 configs/ 下的新 ZIP。没有该目录时请先建它；示例工作区已带空目录说明。
+3. VPCS 输出人工填写表：参考 [H3C HCL 手册的虚拟 PC 配置](https://knowledge-jp.h3c.com/EnclosureTechDoc/ziliao/16962377876896.pdf#page=52)。MSR36-20 输出按设备区分的有限 CLI 提议，预留人工复核后再决定是否粘贴到隔离模拟器；语法参考 [H3C MSR IPv4](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Routers/00-Public/Reference_Guides/Command_References/H3C_MSR_Comware_7_CR-R0615/07/202210/1709600_294551_0.htm) 和 [静态路由](https://www.h3c.com/en/Support/Resource_Center/EN/Home/Routers/00-Public/Reference_Guides/Command_References/H3C_MSR_Comware_7_CR-R0615/08/202210/1709603_294551_0.htm)。不是启动配置，MCP 不写入 startup.cfg/startup.mdb，不保存或应用命令。按 [厂商培训图例](https://knowledge-jp.h3c.com/EnclosureTechDoc/ziliao/16962375879833.pdf#page=27)先在你自己的隔离设备确认已选接口处于三层路由模式；工具不切换接口模式、不自动启口。
+
+仅检查直连拓扑中已明确连线的两个 MSR 场景口（GE_0/0、GE_0/1）和 VPCS GE_0/1；只接受 RFC1918、同线同网段、同计划的指定目标网段和准确的下一跳 IP。拒绝默认路由、公网地址、未声明邻接、重复 IP、重复接口、额外字段。尚不模拟路由收敛或转发，不保证完整前向/回程路径、不检查环路。
+
+F1090 的 F1060 768 板卡已证明可用于这一版的拓扑连线，但它的 CLI 接口对应、区域策略和隧道没有实测，因此此版不输出 F1090 配置、IPsec/L2TP、密码、默认通行策略、NAT 或桥接。用公开 IP 数值举例的原报告不得强行导入此私网配置工具，也不会悄悄改写你的实验地址。实测截图与离线草稿严格区分。
 
 ## 可选报告：实验 12 和 13
 
