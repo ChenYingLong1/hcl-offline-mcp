@@ -1,0 +1,7 @@
+{
+  "projectInfo": { "name": "demo" },
+  "deviceInfoList": [
+    { "resourceName": "R1", "resourceCategory": "router", "resourceModel": "MSR36-20", "resourceVersion": "", "configPath": "" },
+    { "resourceName": "R2", "resourceCategory": "router", "resourceModel": "MSR36-20", "resourceVersion": "", "configPath": "" }
+  ]
+}

@@ -1,0 +1,33 @@
+version = 5.10.3
+[vbox 127.0.0.1:16600]
+    udp = 10000
+    [[MSR36-20 R1]]
+        device_id = 1
+        slot0 = MSR36 384
+        GE_0/0 = PC1 GE_0/1
+        GE_0/1 = R2 GE_0/1
+        x = 260.0
+        y = 100.0
+        z = 5.0
+    [[MSR36-20 R2]]
+        device_id = 2
+        slot0 = MSR36 384
+        GE_0/0 = PC2 GE_0/1
+        GE_0/1 = R1 GE_0/1
+        x = 420.0
+        y = 100.0
+        z = 5.0
+[Non-vBox-DATA]
+    m11 = 1.0
+    [[VPCS PC1]]
+        symbol = VPCS
+        GE_0/1 = R1 GE_0/0
+        x = 100.0
+        y = 100.0
+        z = 5.0
+    [[VPCS PC2]]
+        symbol = VPCS
+        GE_0/1 = R2 GE_0/0
+        x = 580.0
+        y = 100.0
+        z = 5.0

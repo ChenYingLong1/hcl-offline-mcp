@@ -1,0 +1,21 @@
+{
+  "deviceInfoList": [
+    {
+      "configPath": "",
+      "resourceCategory": "router",
+      "resourceModel": "MSR36-20",
+      "resourceName": "LAC",
+      "resourceVersion": ""
+    },
+    {
+      "configPath": "",
+      "resourceCategory": "router",
+      "resourceModel": "MSR36-20",
+      "resourceName": "LNS",
+      "resourceVersion": ""
+    }
+  ],
+  "projectInfo": {
+    "name": "lab13"
+  }
+}

@@ -1,0 +1,33 @@
+version = 5.10.3
+[vbox 127.0.0.1:16600]
+    udp = 10000
+    [[MSR36-20 LAC]]
+        device_id = 1
+        slot0 = MSR36 384
+        GE_0/0 = LNS GE_0/0
+        GE_0/1 = PC3 GE_0/1
+        x = 260.0
+        y = 100.0
+        z = 5.0
+    [[MSR36-20 LNS]]
+        device_id = 2
+        slot0 = MSR36 384
+        GE_0/0 = LAC GE_0/0
+        GE_0/1 = PC4 GE_0/1
+        x = 420.0
+        y = 100.0
+        z = 5.0
+[Non-vBox-DATA]
+    m11 = 1.0
+    [[VPCS PC3]]
+        symbol = VPCS
+        GE_0/1 = LAC GE_0/1
+        x = 100.0
+        y = 100.0
+        z = 5.0
+    [[VPCS PC4]]
+        symbol = VPCS
+        GE_0/1 = LNS GE_0/1
+        x = 580.0
+        y = 100.0
+        z = 5.0

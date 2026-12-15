@@ -1,0 +1,158 @@
+"""Actual MCP SDK client. No GUI, no external services and no device commands."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+import topology
+
+HERE = Path(__file__).absolute().parent
+NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers"}
+
+
+def ensure(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def independently_verify(path, expected, must_match=None):
+    """Second check of bytes and explicit endpoint pairs, independent of service response."""
+    name = path.stem
+    from bounded import folder
+    with folder(path.parent.parent, "staged") as output:
+        payload = output.read(path.name, 2 * 1024 * 1024)[0]
+    with zipfile.ZipFile(io.BytesIO(payload)) as z:
+        ensure(z.namelist() == [name + ".net", "project.json", "manifest.json"], "ZIP 清单不符")
+        ensure(z.testzip() is None, "ZIP CRC 校验失败")
+        net = z.read(name + ".net")
+        info = z.read("project.json")
+        manifest = json.loads(z.read("manifest.json"))
+    for file, raw in [(name + ".net", net), ("project.json", info)]:
+        ensure(hashlib.sha256(raw).hexdigest() == manifest["files"][file], "内部文件指纹不匹配")
+    graph = topology.parse(net, info)
+    ensure(graph.project == name and graph.summary()["links"] == expected["links"], "回读不一致")
+    ensure(hashlib.sha256(payload).hexdigest() == expected["archive_sha256"], "草稿指纹不符")
+    ensure(manifest["status"] == topology.STATUS, "缺少未实测说明")
+    if must_match is not None:
+        # Compare raw declarations to a fixed expected matrix, not to parser output.
+        raw_pairs = {}
+        for line in net.decode("utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("[["):
+                node = line[2:-2].split()[1]
+            if line.startswith("GE_"):
+                port, peer = line.split(" = ")
+                key = (node, port)
+                ensure(key not in raw_pairs, "端口重复")
+                raw_pairs[key] = tuple(peer.split())
+        matrix = {}
+        for a, p, b, q in must_match:
+            matrix[a, p] = b, q
+            matrix[b, q] = a, p
+        ensure(raw_pairs == matrix, "原始端口矩阵不符")
+
+
+async def run(root, template, project, selftest=False, headers=False):
+    params = StdioServerParameters(command=sys.executable,
+        args=["-X", "utf8", "-B", str(HERE / "hcl_stdio.py"), "--workspace", str(root)])
+    async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
+        init = await s.initialize()
+        ensure(init.serverInfo.name == "hcl-offline", "握手失败")
+        tools = (await s.list_tools()).tools
+        ensure({t.name for t in tools} == NAMES and len(tools) == len(NAMES), "工具列表不符")
+        print("MCP stdio:", init.protocolVersion, init.serverInfo.name, init.serverInfo.version)
+        print("tools:", ", ".join(t.name for t in tools))
+        before = await s.call_tool("hcl_inspect", {"template": template})
+        ensure(not before.isError, before.content[0].text)
+        src = before.structuredContent
+        if selftest:
+            ensure((src["device_count"], src["link_count"]) == (4, 3), "合成样例读取不符")
+            for bad in [{"template": "../demo"}, {"template": template, "unexpected": "ignored?"}]:
+                ensure((await s.call_tool("hcl_inspect", bad)).isError, "越界输入未拒绝")
+            missing = await s.call_tool("hcl_evidence_headers", {"template": template})
+            ensure(missing.isError, "缺少凭据清单时不应成功")
+        print("template:", template, "source_sha256:", src["source_sha256"])
+        if headers:
+            report = await s.call_tool("hcl_evidence_headers", {"template": template})
+            ensure(not report.isError, report.content[0].text)
+            print(report.content[0].text)
+            return
+        if project is None:
+            print(before.content[0].text)
+            return
+        args = {"template": template, "source_sha256": src["source_sha256"], "project": project}
+        if selftest:
+            args.update(layout="vertical", rename={"R1": "A", "R2": "B", "PC1": "左端", "PC2": "右端"})
+            for bad in [{"source_sha256": "0" * 64}, {"project": "NUL"}, {"project": "../out"},
+                        {"rename": {"R1": "r2"}}, {"rename": {"absent": "alias"}}]:
+                ensure((await s.call_tool("hcl_stage", {**args, **bad})).isError, "错误输入未拒绝")
+        staged = await s.call_tool("hcl_stage", args)
+        ensure(not staged.isError, staged.content[0].text)
+        result = staged.structuredContent
+        path = root / "staged" / (project + ".zip")
+        matrix = None
+        if selftest:
+            matrix = [("左端", "GE_0/1", "A", "GE_0/0"), ("A", "GE_0/1", "B", "GE_0/1"),
+                      ("B", "GE_0/0", "右端", "GE_0/1")]
+        independently_verify(path, result, matrix)
+        if selftest:
+            ensure(len({node["x"] for node in result["devices"]}) == 1, "布局未重排")
+            old = path.read_bytes()
+            ensure((await s.call_tool("hcl_stage", args)).isError, "覆盖未拦截")
+            ensure(path.read_bytes() == old, "已有输出被改动")
+        after = await s.call_tool("hcl_inspect", {"template": template})
+        ensure(not after.isError and after.structuredContent == src, "模板指纹或字段发生变化")
+        print("HCL 格式草稿:", result["artifact"], result["device_count"], "台设备 /",
+              result["link_count"], "条双向链路")
+        print("archive_sha256:", result["archive_sha256"])
+        print("仅完成离线结构验收，未在 HCL 中验证导入、启动、网络或截图。")
+
+
+def isolated_demo(root):
+    dest = root / "templates" / "demo"
+    dest.mkdir(parents=True)
+    (root / "staged").mkdir()
+    (root / "evidence" / "demo").mkdir(parents=True)
+    # Only the two fixed, sanitized example bytes; no scan of the user's files.
+    from bounded import folder
+    with folder(HERE / "example", "templates", "demo") as sample:
+        for name in ("demo.net", "project.json"):
+            (dest / name).write_bytes(sample.read(name, topology.LIMIT)[0])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="HCL MCP 真实 stdio 客户端。默认在临时目录自测。")
+    parser.add_argument("--workspace", type=Path)
+    parser.add_argument("--template", default="demo")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--headers", action="store_true", help="按模板读取用户提供的证据清单，仅核对文件头。")
+    mode.add_argument("--project", help="仅设置该项时才保留输出；必须是新名称。")
+    options = parser.parse_args()
+    if options.workspace:
+        from bounded import key, local_root
+        try:
+            if options.project is not None:
+                key(options.project)
+            asyncio.run(run(local_root(options.workspace), key(options.template), options.project, headers=options.headers))
+        except Exception as exc:
+            while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+                exc = exc.exceptions[0]
+            raise SystemExit(f"检查未通过：{exc}") from None
+    elif options.project is None and options.template == "demo" and not options.headers:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).absolute()
+            isolated_demo(base)
+            asyncio.run(run(base, "demo", "验收样例", selftest=True))
+            print("PASS: SDK 握手、调用、端口矩阵、拒绝覆盖、模板不变。")
+    else:
+        parser.error("请指定 --workspace 本地绝对目录。")

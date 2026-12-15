@@ -1,0 +1,39 @@
+version = 5.10.3
+[vbox 127.0.0.1:16600]
+    udp = 10000
+    [[F1090 DeviceA]]
+        device_id = 1
+        GE_0/1 = HostA GE_0/1
+        GE_0/2 = R3 GE_0/0
+        x = 260.0
+        y = 100.0
+        z = 5.0
+    [[MSR36-20 R3]]
+        device_id = 2
+        slot0 = MSR36 384
+        GE_0/0 = DeviceA GE_0/2
+        GE_0/1 = DeviceB GE_0/2
+        x = 420.0
+        y = 100.0
+        z = 5.0
+    [[F1090 DeviceB]]
+        device_id = 3
+        GE_0/1 = HostB GE_0/1
+        GE_0/2 = R3 GE_0/1
+        x = 580.0
+        y = 100.0
+        z = 5.0
+[Non-vBox-DATA]
+    m11 = 1.0
+    [[VPCS HostA]]
+        symbol = VPCS
+        GE_0/1 = DeviceA GE_0/1
+        x = 100.0
+        y = 100.0
+        z = 5.0
+    [[VPCS HostB]]
+        symbol = VPCS
+        GE_0/1 = DeviceB GE_0/1
+        x = 740.0
+        y = 100.0
+        z = 5.0
