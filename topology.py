@@ -22,6 +22,7 @@ NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?", re.ASCII)
 VBOX = "[vbox 127.0.0.1:16600]"
 NONVM = "[Non-vBox-DATA]"
 STATUS = "offline_only_not_imported_not_booted_not_measured"
+STAGE_LABEL = "HCL 格式草稿；未验证 HCL 导入、启动、连通或截图。"
 
 
 def digest(data):
@@ -285,7 +286,7 @@ def stage(root, template, source_sha256, project, layout="preserve", rename=None
     require(stamp == source_sha256, "源模板已变化，请重新检查后再生成。")
     net, info, check = draft(graph, project, layout, {} if rename is None else rename)
     manifest = {
-        "label": "HCL 格式草稿；未验证 HCL 导入、启动、连通或截图。",
+        "label": STAGE_LABEL,
         "status": STATUS, "scope": DISCLAIMER, "source_sha256": stamp, "draft_sha256": fingerprint(net, info),
         "device_count": len(check.nodes), "link_count": len(check.edges),
         "files": {project + ".net": digest(net), "project.json": digest(info)}}

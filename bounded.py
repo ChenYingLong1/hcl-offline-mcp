@@ -149,11 +149,9 @@ class Folder:
 
 
 @contextmanager
-def folder(root, area, template=None):
-    require(area in {"templates", "evidence", "staged"}, "非法目录。")
-    path = local_root(root) / area
-    if template is not None:
-        path /= key(template)
+def fixed_directory(path):
+    """An already authorized absolute directory, never a path from a tool argument."""
+    path = local_root(path)
     with ExitStack() as stack:
         component = Path(path.anchor)
         fd = None
@@ -170,3 +168,12 @@ def folder(root, area, template=None):
                 stack.callback(os.close, fd)
                 plain(os.fstat(fd), True)
         yield Folder(path, fd)
+
+@contextmanager
+def folder(root, area, template=None):
+    require(area in {"templates", "evidence", "staged"}, "非法目录。")
+    path = local_root(root) / area
+    if template is not None:
+        path /= key(template)
+    with fixed_directory(path) as selected:
+        yield selected

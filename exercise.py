@@ -17,7 +17,8 @@ from mcp.client.stdio import stdio_client
 import topology
 
 HERE = Path(__file__).absolute().parent
-NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist"}
+NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
+         "hcl_status", "hcl_launch", "hcl_open_project"}
 
 
 def ensure(ok, message):
@@ -76,6 +77,12 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
         ensure(not before.isError, before.content[0].text)
         src = before.structuredContent
         if selftest:
+            for mode in ("hcl_status", "hcl_launch"):
+                not_enabled = await s.call_tool(mode, {})
+                ensure(not not_enabled.isError and not_enabled.structuredContent["status"]
+                       in {"disabled", "unsupported_platform"}, "必须显式启用本地操作")
+                ensure((await s.call_tool(mode, {"exe": "example.exe"})).isError,
+                       "不能自行指定可执行程序")
             ensure((src["device_count"], src["link_count"]) == (4, 3), "合成样例读取不符")
             for bad in [{"template": "../demo"}, {"template": template, "unexpected": "ignored?"}]:
                 ensure((await s.call_tool("hcl_inspect", bad)).isError, "越界输入未拒绝")
@@ -117,6 +124,12 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
                       ("B", "GE_0/0", "右端", "GE_0/1")]
         independently_verify(path, result, matrix)
         if selftest:
+            draft = await s.call_tool("hcl_open_project", {"project": project, "archive_sha256":
+                                      result["archive_sha256"]})
+            ensure(not draft.isError and draft.structuredContent["status"] == "manual_open_required"
+                   and Path(draft.structuredContent["project_file"]).is_file(), "人工交接未就绪")
+            ensure((await s.call_tool("hcl_open_project", {"project": project, "archive_sha256":
+                                      "0" * 64})).isError, "错误 ZIP 指纹未拒绝")
             ensure(len({node["x"] for node in result["devices"]}) == 1, "布局未重排")
             old = path.read_bytes()
             ensure((await s.call_tool("hcl_stage", args)).isError, "覆盖未拦截")
@@ -166,6 +179,6 @@ if __name__ == "__main__":
             base = Path(tmp).absolute()
             isolated_examples(base)
             asyncio.run(run(base, "demo", "验收样例", selftest=True))
-            print("PASS: SDK 握手、调用、端口矩阵、拒绝覆盖、模板不变。")
+            print("PASS: SDK 握手、调用、端口矩阵、人工打开交接、拒绝覆盖、模板不变。")
     else:
         parser.error("请指定 --workspace 本地绝对目录。")
