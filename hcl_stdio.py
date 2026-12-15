@@ -20,8 +20,9 @@ from report_profiles import LABS, PLACEHOLDERS
 from handoff import open_project
 from local_hcl import add_launch_arguments, configured
 from lifecycle import DeviceAction, handoff as device_handoff
+from windows_bridge import bridge_status
 
-TOOL = Server("hcl-offline", version="0.3.2")
+TOOL = Server("hcl-offline", version="0.3.3")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
@@ -104,6 +105,8 @@ TOOLS = [
                {"project": PROJECT, "archive_sha256": HASH, "device": PROJECT,
                 "action": {"type": "string", "enum": [a.value for a in DeviceAction], "default": "status"}},
                ("project", "archive_sha256", "device"), template=False),
+    definition("hcl_windows_bridge_status", "只读查看 Windows MCP 协作的信任条件；本服务不接收坐标或执行真启停。",
+               template=False),
     definition("hcl_status", "查询已核对的 Windows 标准 HCL 进程、可见顶层窗口或停用状态；不读取窗口内容。",
                template=False),
     definition("hcl_launch", "仅在服务启动时人工启用，且校验安装目录和已核对的标准 EXE 后尝试启动；不运行 NoAdmin、不允许指定程序或参数、不提权。",
@@ -131,6 +134,8 @@ def dispatch(workspace, local, name, arguments, catalog=DEFAULT_CATALOG):
         return local.handle()
     if name == "hcl_launch":
         return local.handle(launch=True)
+    if name == "hcl_windows_bridge_status":
+        return bridge_status()
     if name == "hcl_catalog":
         overview = catalog.inventory()
         if "model" in arguments:

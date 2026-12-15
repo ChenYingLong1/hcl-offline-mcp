@@ -19,7 +19,7 @@ import topology
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
          "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect", "hcl_catalog", "hcl_capabilities",
-         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export", "hcl_device_handoff"}
+         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export", "hcl_device_handoff", "hcl_windows_bridge_status"}
 
 
 def ensure(ok, message):
@@ -104,6 +104,13 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
                        and device.structuredContent["device_runtime_status"] == "unknown_unobserved",
                        "没有原生适配器却返回设备状态或操作成功")
             print("启停/配置诊断：5 种请求均只返回人工交接，未操作真实设备。")
+            bridge = await s.call_tool("hcl_windows_bridge_status", {})
+            ensure(not bridge.isError and not bridge.structuredContent["runtime_verified"]
+                   and bridge.structuredContent["registered_action_tools"]==[],
+                   "未配置宿主时不应允许运行")
+            ensure((await s.call_tool("hcl_windows_bridge_status", {"loc":[1,2]})).isError,
+                   "状态工具不能接受坐标或任意控件指令")
+
             matrix = [tuple(row[k] for k in ("a_node","a_port","b_node","b_port")) for row in generic["links"]]
             independently_verify(target, actual, matrix)
             profiles = await s.call_tool("hcl_report_profiles", {})

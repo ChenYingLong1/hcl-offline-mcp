@@ -4,7 +4,7 @@ from catalog import VERSION
 
 def matrix(catalog):
     return {
-        "api_version": "0.3.2", "hcl_format_subset": VERSION,
+        "api_version": "0.3.3", "hcl_format_subset": VERSION,
         "local_registry_enabled": catalog.registry_sha256 is not None,
         "states": {
             "implemented_offline": "可用 MCP，验证的是声明、文件与输出边界，不是运行状态。",
@@ -43,6 +43,9 @@ def matrix(catalog):
                 {"id": "native_device_boot_stop_and_configuration_surfaces", "status": "manual_required",
                  "tools":["hcl_device_handoff"],
                  "scope": "只定位隔离草稿内的模拟设备并提供步骤。没有已核验的语义控件；不能开始/停止模拟设备、打开配置/CLI、确认实际设备状态。"},
+                {"id": "host_windows_mcp_bridge", "status": "unsupported",
+                 "tools": ["hcl_windows_bridge_status"],
+                 "scope": "仅本地主机协调契约和合成测试；可信原生像素观察、目标绑定点击尚未接入。"},
                 {"id": "device_cli_and_network_endpoints", "status": "unsupported"},
             ],
             "evidence": [
