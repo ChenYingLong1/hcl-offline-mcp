@@ -70,7 +70,7 @@ class Fixture(unittest.TestCase):
         data = json.loads(self.info)
         data["deviceInfoList"].append({"resourceName": "PC1", "resourceModel": "VPCS"})
         graph = t.parse(self.net, t.dump(data))
-        _, raw, checked = t.draft(graph, "草稿", "horizontal", {"PC1": "主机甲"})
+        _, raw, checked = t.draft(graph, "Draft-Renamed", "horizontal", {"PC1": "主机甲"})
         self.assertIn("主机甲", checked.resources)
         self.assertNotIn(b"PC1", raw)
 

@@ -42,6 +42,7 @@ Thumbs.db
 !/example/templates/demo/
 !/example/templates/lab12/
 !/example/templates/lab13/
+!/example/templates/lab12-unwired/
 /example/templates/*/*
 !/example/templates/demo/demo.net
 !/example/templates/demo/project.json
@@ -49,3 +50,5 @@ Thumbs.db
 !/example/templates/lab12/project.json
 !/example/templates/lab13/lab13.net
 !/example/templates/lab13/project.json
+!/example/templates/lab12-unwired/lab12-unwired.net
+!/example/templates/lab12-unwired/project.json

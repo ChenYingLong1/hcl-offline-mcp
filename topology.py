@@ -10,7 +10,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass
 
-from bounded import Refused, folder, key, require
+from bounded import Refused, folder, key, project_id, require
 
 LIMIT = 512 * 1024
 MODELS = {"MSR36-20": "router", "F1090": "firewall", "VPCS": "host"}
@@ -72,8 +72,14 @@ class Graph:
     resources: dict
 
     def summary(self):
+        occupied = {name: set() for name in self.nodes}
+        for a, p, b, q in self.edges:
+            occupied[a].add(p)
+            occupied[b].add(q)
         inventory = [{"name": name, "model": node["model"], "section": node["section"],
-                      "device_id": node.get("device_id"), "x": node["x"], "y": node["y"]}
+                      "device_id": node.get("device_id"), "x": node["x"], "y": node["y"],
+                      "allowed_scene_ports": [f"GE_0/{n}" for n in sorted(AVAILABLE[node["model"]])],
+                      "occupied_scene_ports": sorted(occupied[name])}
                      for name, node in self.nodes.items()]
         return {"project": self.project, "devices": inventory, "device_count": len(inventory),
                 "link_count": len(self.edges), "links": self.edges,
@@ -136,8 +142,10 @@ def parse_net(net):
             require(other != current, "不能连接到自身。")
             peers[endpoint] = (key(other), port)
         elif field == "device_id":
-            require(re.fullmatch(r"[1-9][0-9]{0,5}", val) and int(val) not in ids, "设备 ID 重复或无效。")
-            ids.add(int(val))
+            require(re.fullmatch(r"[1-9][0-9]{0,5}", val), "设备 ID 无效。")
+            namespace = (group, int(val))
+            require(namespace not in ids, "同一 vbox 或 Non-vBox 分区的设备 ID 重复。")
+            ids.add(namespace)
             node[field] = int(val)
         elif field in {"x", "y", "z"}:
             require(NUMBER.fullmatch(val), err)
@@ -215,7 +223,7 @@ def inspect(root, template):
 
 
 def draft(graph, project, layout, rename):
-    key(project)
+    project_id(project)
     require(layout in {"preserve", "horizontal", "vertical"}, "布局不支持。")
     require(type(rename) is dict and set(rename) <= graph.nodes.keys(), "改名目标必须在原模板中。")
     names = {old: key(rename.get(old, old)) for old in graph.nodes}
@@ -281,10 +289,8 @@ def make_archive(name, net, info, manifest):
     return ready
 
 
-def stage(root, template, source_sha256, project, layout="preserve", rename=None):
-    graph, stamp = source(root, template)
-    require(stamp == source_sha256, "源模板已变化，请重新检查后再生成。")
-    net, info, check = draft(graph, project, layout, {} if rename is None else rename)
+def write_stage(root, template, stamp, project, graph, layout, rename):
+    net, info, check = draft(graph, project, layout, rename)
     manifest = {
         "label": STAGE_LABEL,
         "status": STATUS, "scope": DISCLAIMER, "source_sha256": stamp, "draft_sha256": fingerprint(net, info),
@@ -296,6 +302,48 @@ def stage(root, template, source_sha256, project, layout="preserve", rename=None
         dest.publish(project + ".zip", payload)
     return dict(check.summary(), artifact="staged/" + project + ".zip", archive_sha256=digest(payload),
                 source_sha256=stamp, draft_sha256=manifest["draft_sha256"], label=manifest["label"])
+
+
+def stage(root, template, source_sha256, project, layout="preserve", rename=None):
+    project_id(project)
+    graph, stamp = source(root, template)
+    require(stamp == source_sha256, "源模板已变化，请重新检查后再生成。")
+    return write_stage(root, template, stamp, project, graph, layout, {} if rename is None else rename)
+
+
+def connect(root, template, source_sha256, project, links):
+    """Stage explicit scene-port declarations on a NEW topology-only copy."""
+    project_id(project)
+    require(type(links) is list and 1 <= len(links) <= 32, "请明确指定 1–32 条链路。")
+    graph, stamp = source(root, template)
+    require(stamp == source_sha256, "源模板已变化，请重新检查后再连线。")
+    used = {(node, port) for a, p, b, q in graph.edges for node, port in ((a, p), (b, q))}
+    planned_edges = []
+    for link in links:
+        require(type(link) is dict and set(link) == {"a_node", "a_port", "b_node", "b_port"},
+                "每条链路都必须明确指定两端设备和场景端口。")
+        a, b = key(link["a_node"]), key(link["b_node"])
+        p, q = link["a_port"], link["b_port"]
+        require(a in graph.nodes and b in graph.nodes and a != b, "拒绝不存在的设备或设备自连。")
+        for node, port in ((a, p), (b, q)):
+            require(isinstance(port, str) and PORT.fullmatch(port),
+                    "需要 HCL 场景端口 GE_0/n，不能用设备 CLI 接口代替。")
+            require(int(port.split("/")[1]) in AVAILABLE[graph.nodes[node]["model"]],
+                    "该型号的场景端口未列入支持范围，未自动选择其他端口。")
+            require((node, port) not in used,
+                    "端口已占用，或输入重复/反向重复了同一接口。没有改动源模板。")
+            used.add((node, port))
+        planned_edges.append(list(min((a, p, b, q), (b, q, a, p))))
+    require(len(graph.edges) + len(planned_edges) <= 256, "超出支持的链路数量。")
+    staged = Graph(graph.project, graph.nodes, sorted(graph.edges + planned_edges), graph.resources)
+    result = write_stage(root, template, stamp, project, staged, "preserve", {})
+    result.update(
+        status="offline_connections_staged", runtime_status=STATUS,
+        added_link_count=len(planned_edges), added_links=sorted(planned_edges),
+        mapping_status="scene_ports_explicit_cli_mapping_not_verified",
+        confirmation="已将每条连线的双向声明写入新草稿并回读。HCL 尚未显示或运行这些链路；不自动选择接口，也不把 CLI 端口等同于场景端口。",
+    )
+    return result
 
 
 def media_header(name, raw, size):

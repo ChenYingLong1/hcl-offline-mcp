@@ -1,0 +1,33 @@
+version = 5.10.3
+[vbox 127.0.0.1:16600]
+    udp = 10000
+    [[F1090 DeviceA]]
+        device_id = 1
+        x = 260.0
+        y = 100.0
+        z = 5.0
+    [[MSR36-20 R3]]
+        device_id = 2
+        slot0 = MSR36 384
+        x = 420.0
+        y = 100.0
+        z = 5.0
+    [[F1090 DeviceB]]
+        device_id = 3
+        x = 580.0
+        y = 100.0
+        z = 5.0
+[Non-vBox-DATA]
+    m11 = 1.0
+    [[VPCS VPCS_1]]
+        device_id = 1
+        symbol = VPCS
+        x = 100.0
+        y = 100.0
+        z = 5.0
+    [[VPCS VPCS_2]]
+        device_id = 2
+        symbol = VPCS
+        x = 740.0
+        y = 100.0
+        z = 5.0

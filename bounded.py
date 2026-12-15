@@ -28,6 +28,13 @@ def key(value: str) -> str:
     return value
 
 
+def project_id(value: str) -> str:
+    """Conservative ASCII identifier for the native HCL 5.10.3 import screen."""
+    require(isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,47}", value),
+            "HCL 工程标识仅支持英文字母、数字、下划线、短横；以字母、数字或下划线开头。")
+    return key(value)
+
+
 def local_root(root) -> Path:
     root = Path(root)
     require(root.is_absolute() and ".." not in root.parts and len(root.parts) >= 2,

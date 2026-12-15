@@ -15,12 +15,17 @@ from report_checklist import checklist
 from handoff import open_project
 from local_hcl import add_launch_arguments, configured
 
-TOOL = Server("hcl-offline", version="0.2.0")
+TOOL = Server("hcl-offline", version="0.2.1")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
 
 HASH = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+PROJECT = {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,47}$"}
+SCENE_PORT = {"type": "string", "pattern": r"^GE_0/(?:[0-9]|[1-5][0-9]|6[0-3])$"}
+CONNECTIONS = {"type": "array", "minItems": 1, "maxItems": 32, "items": {
+    "type": "object", "properties": {"a_node": ID, "a_port": SCENE_PORT, "b_node": ID, "b_port": SCENE_PORT},
+    "required": ["a_node", "a_port", "b_node", "b_port"], "additionalProperties": False}}
 
 
 def definition(name, description, extra=None, required=(), writes=False, template=True):
@@ -36,9 +41,12 @@ TOOLS = [
     definition("hcl_inspect", "读取隔离模板；校验两类节点、清单和每条连线的反向声明。返回源指纹。"),
     definition("hcl_stage", "按源指纹生成不覆盖的 HCL 格式草稿 ZIP，不导入或启动。项目名为输出文件名。",
                {"source_sha256": HASH,
-                "project": ID, "layout": {"type": "string", "enum": ["preserve", "horizontal", "vertical"]},
+                "project": PROJECT, "layout": {"type": "string", "enum": ["preserve", "horizontal", "vertical"]},
                 "rename": {"type": "object", "propertyNames": ID, "maxProperties": 64,
                            "additionalProperties": ID}}, ("source_sha256", "project"), writes=True),
+    definition("hcl_connect", "按明确的设备与 HCL 场景端口，将连线双向写入一个新的隔离草稿；不改原工程、不连实际网络。",
+               {"source_sha256": HASH, "project": PROJECT, "links": CONNECTIONS},
+               ("source_sha256", "project", "links"), writes=True),
     definition("hcl_evidence_headers", "按模板对应的本地 index.json 只核对 PNG/PCAP/PCAPNG 的首部与大小，不认定实测成功。"),
     definition("hcl_report_checklist", "按原始实验12/13模板的贴图位置给出拓扑草稿、证据头信息或待实测状态，不代做实验。",
                {"report": {"type": "string", "enum": ["lab12", "lab13"]}}, ("report",)),
@@ -47,11 +55,11 @@ TOOLS = [
     definition("hcl_launch", "仅在服务启动时人工启用，且校验安装目录和已核对的标准 EXE 后尝试启动；不运行 NoAdmin、不允许指定程序或参数、不提权。",
                writes=True, template=False),
     definition("hcl_open_project", "只核对本工具的草稿 ZIP，生成隔离交接目录并返回 .net 的人工打开指引。不会替你选文件或声称已导入。",
-               {"project": ID, "archive_sha256": HASH}, ("project", "archive_sha256"), writes=True, template=False),
+               {"project": PROJECT, "archive_sha256": HASH}, ("project", "archive_sha256"), writes=True, template=False),
 ]
 DISPATCH = {"hcl_inspect": topology.inspect, "hcl_stage": topology.stage,
             "hcl_evidence_headers": topology.evidence, "hcl_report_checklist": checklist,
-            "hcl_open_project": open_project}
+            "hcl_open_project": open_project, "hcl_connect": topology.connect}
 SCHEMAS = {spec.name: spec.inputSchema for spec in TOOLS}
 
 

@@ -18,7 +18,7 @@ import topology
 
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
-         "hcl_status", "hcl_launch", "hcl_open_project"}
+         "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect"}
 
 
 def ensure(ok, message):
@@ -84,6 +84,27 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
                 ensure((await s.call_tool(mode, {"exe": "example.exe"})).isError,
                        "不能自行指定可执行程序")
             ensure((src["device_count"], src["link_count"]) == (4, 3), "合成样例读取不符")
+            wire_plan = json.loads((HERE / "example" / "lab12-connection-plan.json").read_bytes())
+            blank = await s.call_tool("hcl_inspect", {"template": wire_plan["template"]})
+            ensure(not blank.isError and blank.structuredContent["link_count"] == 0, "无线练习模板不符")
+            wire_args = dict(wire_plan, source_sha256=blank.structuredContent["source_sha256"])
+            bad_label = await s.call_tool("hcl_connect", dict(wire_args, project="中文工程"))
+            ensure(bad_label.isError, "HCL 不接受的中文工程标识未拒绝")
+            wired = await s.call_tool("hcl_connect", wire_args)
+            ensure(not wired.isError and wired.structuredContent["status"] == "offline_connections_staged"
+                   and wired.structuredContent["added_link_count"] == 4, "四线草稿失败")
+            planned = wired.structuredContent
+            target = root / "staged" / (wire_args["project"] + ".zip")
+            independent = [tuple(item[k] for k in ("a_node", "a_port", "b_node", "b_port"))
+                           for item in wire_plan["links"]]
+            independently_verify(target, planned, independent)
+            verify_open = await s.call_tool("hcl_open_project", {"project": wire_args["project"],
+                                             "archive_sha256": planned["archive_sha256"]})
+            ensure(not verify_open.isError and verify_open.structuredContent["status"] == "manual_open_required",
+                   "四线草稿未能准备人工交接")
+            ensure((await s.call_tool("hcl_connect", wire_args)).isError, "重复写入同名连线草稿未拒绝")
+            print("Lab12 离线连线：四条指定链路，逐端点核对八条声明；尚不代表 HCL 显示了这些线。")
+
             for bad in [{"template": "../demo"}, {"template": template, "unexpected": "ignored?"}]:
                 ensure((await s.call_tool("hcl_inspect", bad)).isError, "越界输入未拒绝")
             missing = await s.call_tool("hcl_evidence_headers", {"template": template})
@@ -145,7 +166,7 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
 def isolated_examples(root):
     (root / "staged").mkdir()
     from bounded import folder
-    for name in ("demo", "lab12", "lab13"):
+    for name in ("demo", "lab12", "lab13", "lab12-unwired"):
         dest = root / "templates" / name
         dest.mkdir(parents=True)
         (root / "evidence" / name).mkdir(parents=True)
@@ -165,10 +186,10 @@ if __name__ == "__main__":
     mode.add_argument("--project", help="仅设置该项时才保留输出；必须是新名称。")
     options = parser.parse_args()
     if options.workspace:
-        from bounded import key, local_root
+        from bounded import key, local_root, project_id
         try:
             if options.project is not None:
-                key(options.project)
+                project_id(options.project)
             asyncio.run(run(local_root(options.workspace), key(options.template), options.project, headers=options.headers, report=options.report))
         except Exception as exc:
             while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
@@ -178,7 +199,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).absolute()
             isolated_examples(base)
-            asyncio.run(run(base, "demo", "验收样例", selftest=True))
+            asyncio.run(run(base, "demo", "Acceptance-Sample", selftest=True))
             print("PASS: SDK 握手、调用、端口矩阵、人工打开交接、拒绝覆盖、模板不变。")
     else:
         parser.error("请指定 --workspace 本地绝对目录。")

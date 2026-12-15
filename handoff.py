@@ -9,7 +9,7 @@ import secrets
 import sys
 import zipfile
 
-from bounded import Refused, folder, key, require
+from bounded import Refused, folder, project_id, require
 from topology import (DISCLAIMER, LIMIT, STAGE_LABEL, STATUS, digest, draft, fingerprint,
                       loads, make_archive, parse)
 
@@ -17,7 +17,7 @@ MAX_ARCHIVE = 2 * LIMIT + 48 * 1024
 
 
 def read_draft(staged, project, sha256):
-    key(project)
+    project_id(project)
     raw, _ = staged.read(project + ".zip", MAX_ARCHIVE)
     require(digest(raw) == sha256, "草稿指纹不一致，请从 hcl_stage 获取该 ZIP 的新指纹。")
     net_name = project + ".net"
@@ -79,7 +79,7 @@ def publish_directory(staged, pending, target):
 
 def open_project(root, project, archive_sha256):
     files = {}
-    key(project)
+    project_id(project)
     with folder(root, "staged") as staged:
         files, manifest = read_draft(staged, project, archive_sha256)
         pending = "handoff-" + secrets.token_hex(12)

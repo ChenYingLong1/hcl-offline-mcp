@@ -1,0 +1,28 @@
+{
+  "deviceInfoList": [
+    {
+      "configPath": "",
+      "resourceCategory": "firewall",
+      "resourceModel": "F1090",
+      "resourceName": "DeviceA",
+      "resourceVersion": ""
+    },
+    {
+      "configPath": "",
+      "resourceCategory": "router",
+      "resourceModel": "MSR36-20",
+      "resourceName": "R3",
+      "resourceVersion": ""
+    },
+    {
+      "configPath": "",
+      "resourceCategory": "firewall",
+      "resourceModel": "F1090",
+      "resourceName": "DeviceB",
+      "resourceVersion": ""
+    }
+  ],
+  "projectInfo": {
+    "name": "lab12-unwired"
+  }
+}

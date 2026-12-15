@@ -1,0 +1,30 @@
+{
+  "links": [
+    {
+      "a_node": "VPCS_1",
+      "a_port": "GE_0/1",
+      "b_node": "DeviceA",
+      "b_port": "GE_0/1"
+    },
+    {
+      "a_node": "DeviceA",
+      "a_port": "GE_0/2",
+      "b_node": "R3",
+      "b_port": "GE_0/0"
+    },
+    {
+      "a_node": "R3",
+      "a_port": "GE_0/1",
+      "b_node": "DeviceB",
+      "b_port": "GE_0/2"
+    },
+    {
+      "a_node": "DeviceB",
+      "a_port": "GE_0/1",
+      "b_node": "VPCS_2",
+      "b_port": "GE_0/1"
+    }
+  ],
+  "project": "Lab12-Wired",
+  "template": "lab12-unwired"
+}
