@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 import topology
 
 HERE = Path(__file__).absolute().parent
-NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers"}
+NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist"}
 
 
 def ensure(ok, message):
@@ -62,7 +62,7 @@ def independently_verify(path, expected, must_match=None):
         ensure(raw_pairs == matrix, "原始端口矩阵不符")
 
 
-async def run(root, template, project, selftest=False, headers=False):
+async def run(root, template, project, selftest=False, headers=False, report=None):
     params = StdioServerParameters(command=sys.executable,
         args=["-X", "utf8", "-B", str(HERE / "hcl_stdio.py"), "--workspace", str(root)])
     async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
@@ -81,11 +81,22 @@ async def run(root, template, project, selftest=False, headers=False):
                 ensure((await s.call_tool("hcl_inspect", bad)).isError, "越界输入未拒绝")
             missing = await s.call_tool("hcl_evidence_headers", {"template": template})
             ensure(missing.isError, "缺少凭据清单时不应成功")
+            for lab, expected in {"lab12": (4, 6), "lab13": (6, 9)}.items():
+                actual = await s.call_tool("hcl_report_checklist", {"template": lab, "report": lab})
+                ensure(not actual.isError, actual.content[0].text)
+                checks = actual.structuredContent
+                ensure((checks["placeholder_count"], checks["manual_observation_required"]) == expected
+                       and checks["slot_counts"]["topology_draft"] == 1
+                       and checks["slot_counts"]["awaiting_manual_observation"] == expected[1] - 1
+                       and not checks["manifest_present"], "报告位点或非实测状态不符")
+                print(f"{lab}: {expected[0]} 个原始贴图位置、{expected[1]} 个检查项；未提供实测证据。")
         print("template:", template, "source_sha256:", src["source_sha256"])
-        if headers:
-            report = await s.call_tool("hcl_evidence_headers", {"template": template})
-            ensure(not report.isError, report.content[0].text)
-            print(report.content[0].text)
+        if report or headers:
+            method = "hcl_report_checklist" if report else "hcl_evidence_headers"
+            args = {"template": template, "report": report} if report else {"template": template}
+            result = await s.call_tool(method, args)
+            ensure(not result.isError, result.content[0].text)
+            print(result.content[0].text)
             return
         if project is None:
             print(before.content[0].text)
@@ -118,16 +129,17 @@ async def run(root, template, project, selftest=False, headers=False):
         print("仅完成离线结构验收，未在 HCL 中验证导入、启动、网络或截图。")
 
 
-def isolated_demo(root):
-    dest = root / "templates" / "demo"
-    dest.mkdir(parents=True)
+def isolated_examples(root):
     (root / "staged").mkdir()
-    (root / "evidence" / "demo").mkdir(parents=True)
-    # Only the two fixed, sanitized example bytes; no scan of the user's files.
     from bounded import folder
-    with folder(HERE / "example", "templates", "demo") as sample:
-        for name in ("demo.net", "project.json"):
-            (dest / name).write_bytes(sample.read(name, topology.LIMIT)[0])
+    for name in ("demo", "lab12", "lab13"):
+        dest = root / "templates" / name
+        dest.mkdir(parents=True)
+        (root / "evidence" / name).mkdir(parents=True)
+        # Only the fixed, sanitized example bytes; no scan of the user's files.
+        with folder(HERE / "example", "templates", name) as sample:
+            for fname in (name + ".net", "project.json"):
+                (dest / fname).write_bytes(sample.read(fname, topology.LIMIT)[0])
 
 
 if __name__ == "__main__":
@@ -135,6 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--template", default="demo")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--report", choices=["lab12", "lab13"], help="显示对应报告的位点和覆盖状态。")
     mode.add_argument("--headers", action="store_true", help="按模板读取用户提供的证据清单，仅核对文件头。")
     mode.add_argument("--project", help="仅设置该项时才保留输出；必须是新名称。")
     options = parser.parse_args()
@@ -143,15 +156,15 @@ if __name__ == "__main__":
         try:
             if options.project is not None:
                 key(options.project)
-            asyncio.run(run(local_root(options.workspace), key(options.template), options.project, headers=options.headers))
+            asyncio.run(run(local_root(options.workspace), key(options.template), options.project, headers=options.headers, report=options.report))
         except Exception as exc:
             while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
                 exc = exc.exceptions[0]
             raise SystemExit(f"检查未通过：{exc}") from None
-    elif options.project is None and options.template == "demo" and not options.headers:
+    elif options.project is None and options.template == "demo" and not options.headers and not options.report:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).absolute()
-            isolated_demo(base)
+            isolated_examples(base)
             asyncio.run(run(base, "demo", "验收样例", selftest=True))
             print("PASS: SDK 握手、调用、端口矩阵、拒绝覆盖、模板不变。")
     else:

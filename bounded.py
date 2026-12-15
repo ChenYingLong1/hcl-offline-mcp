@@ -65,6 +65,8 @@ def lock_windows_dir(path, stack):
     close.argtypes = [w.HANDLE]
     handle = open_dir(str(path), 0x80, 0x3, None, 3, 0x02000000 | 0x00200000, None)
     if handle == c.c_void_p(-1).value:
+        if c.get_last_error() in (2, 3):
+            raise FileNotFoundError("本地工作目录不存在。")
         raise Refused("无法锁定本地工作目录，请检查目录是否存在及权限。")
     stack.callback(close, handle)
     info = k.GetFileInformationByHandleEx

@@ -268,7 +268,10 @@ def make_archive(name, net, info, manifest):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as archive:
         for fname, raw in [(name + ".net", net), ("project.json", info), ("manifest.json", dump(manifest))]:
-            archive.writestr(zipfile.ZipInfo(fname), raw)
+            member = zipfile.ZipInfo(fname)
+            member.create_system = 3
+            member.external_attr = 0o100644 << 16
+            archive.writestr(member, raw)
     ready = buf.getvalue()
     with zipfile.ZipFile(io.BytesIO(ready)) as check:
         require(check.testzip() is None and check.read(name + ".net") == net
@@ -304,34 +307,75 @@ def media_header(name, raw, size):
         require(raw[24] in legal_depths.get(raw[25], ()) and raw[26:28] == b"\x00\x00"
                 and raw[28] in (0, 1), "PNG 图像头参数不合法。")
         return {"format": "PNG", "width": width, "height": height}
+    if name.endswith(".pcapng"):
+        require(len(raw) == 28 and raw[:4] == b"\x0a\x0d\x0d\x0a",
+                "PCAPNG 缺少 Section Header Block。")
+        order = {b"\x4d\x3c\x2b\x1a": "<", b"\x1a\x2b\x3c\x4d": ">"}.get(raw[8:12])
+        require(order, "PCAPNG 首部的字节序无效。")
+        length, = struct.unpack(order + "I", raw[4:8])
+        major, minor, section = struct.unpack(order + "HHq", raw[12:24])
+        require((major, minor) == (1, 0) and 28 <= length <= size and length % 4 == 0
+                and (section == -1 or 0 <= section <= size - length and section % 4 == 0),
+                "PCAPNG 首块的版本或长度无效。")
+        if length == 28:
+            require(raw[4:8] == raw[24:28], "PCAPNG 首块的尾部长度校验失败。")
+        return {"format": "PCAPNG", "version": "1.0", "section_header_bytes": length,
+                "header_only_file": size == length}
     magics = {b"\xd4\xc3\xb2\xa1": "<", b"\xa1\xb2\xc3\xd4": ">",
               b"\x4d\x3c\xb2\xa1": "<", b"\xa1\xb2\x3c\x4d": ">"}
     order = magics.get(raw[:4])
-    require(name.endswith(".pcap") and order and len(raw) == 24, "只识别经典 PCAP 文件头，不支持 PCAPNG。")
+    require(name.endswith(".pcap") and order and len(raw) == 24, "经典 PCAP 全局头无效。")
     major, minor, _, _, snaplen, network = struct.unpack(order + "HHIIII", raw[4:24])
     require((major, minor) == (2, 4) and snaplen > 0, "PCAP 文件头无效。")
     return {"format": "PCAP", "version": "2.4", "snaplen": snaplen,
             "link_type": network & 65535, "header_only_file": size == 24}
 
 
-def evidence(root, template):
+MEDIA_HEADER_BYTES = {".png": 33, ".pcap": 24, ".pcapng": 28}
+
+
+def evidence(root, template, *, allow_missing_index=False, expected_stamp=None):
     _, stamp = source(root, template)
-    with folder(root, "evidence", template) as src:
-        index = loads(src.read("index.json", 16 * 1024)[0])
-        require(type(index) is dict and set(index) == {"source_sha256", "files"}
-                and index["source_sha256"] == stamp, "清单未绑定到当前模板。")
-        items = index["files"]
-        require(type(items) is list and 1 <= len(items) <= 32, "清单须有 1–32 条记录。")
-        slots, files, rows = set(), set(), []
-        for item in items:
-            require(type(item) is dict and set(item) == {"slot", "name"}, "清单仅接受 slot 和 name。")
-            slot, name = key(item["slot"]), item["name"]
-            require(isinstance(name, str) and name.endswith((".png", ".pcap")), "只接受 PNG 和经典 PCAP。")
-            key(name.rsplit(".", 1)[0])
-            require(slot.casefold() not in slots and name.casefold() not in files, "槽位或文件重名。")
-            slots.add(slot.casefold())
-            files.add(name.casefold())
-            raw, size = src.read(name, 128 * 1024 * 1024, head=33 if name.endswith(".png") else 24)
-            rows.append(dict(media_header(name, raw, size), slot=slot, bytes=size))
-    return {"headers": rows, "source_sha256": stamp, "status": STATUS,
+    require(expected_stamp is None or stamp == expected_stamp, "源模板已变化，请重新检查。")
+    rows = []
+    reading_index = True
+    found = False
+    try:
+        with folder(root, "evidence", template) as src:
+            index_raw, _ = src.read("index.json", 16 * 1024)
+            reading_index = False
+            found = True
+            index = loads(index_raw)
+            require(type(index) is dict and set(index) == {"source_sha256", "files"}
+                    and index["source_sha256"] == stamp, "清单未绑定到当前模板。")
+            items = index["files"]
+            require(type(items) is list and 1 <= len(items) <= 32, "清单须有 1–32 个文件。")
+            slots, files = set(), set()
+            for item in items:
+                require(type(item) is dict and set(item) in ({"slot", "name"}, {"slots", "name"}),
+                        "清单仅接受 name 和 slot 或 slots，不能两者都有。")
+                declared = item["slots"] if "slots" in item else [item["slot"]]
+                require(type(declared) is list and 1 <= len(declared) <= 12,
+                        "同一文件应对应 1–12 个不同槽位。")
+                names = [key(value) for value in declared]
+                canonical = {value.casefold() for value in names}
+                require(len(canonical) == len(names) and not slots & canonical
+                        and len(slots) + len(names) <= 32, "槽位重名或超过 32 项。")
+                slots.update(canonical)
+                name = item["name"]
+                require(isinstance(name, str) and "." in name, "证据文件名应带后缀。")
+                stem, ext = name.rsplit(".", 1)
+                key(stem)
+                require("." + ext in MEDIA_HEADER_BYTES, "只接受 PNG、经典 PCAP 和 PCAPNG。")
+                require(name.casefold() not in files, "文件重复；请在同一文件的 slots 中列多个槽位。")
+                files.add(name.casefold())
+                raw, size = src.read(name, 128 * 1024 * 1024, head=MEDIA_HEADER_BYTES["." + ext])
+                header = media_header(name, raw, size)
+                rows.extend(dict(header, slot=slot, bytes=size) for slot in names)
+    except FileNotFoundError:
+        if not reading_index:
+            raise Refused("清单列出的证据文件不存在；没有标记为已核对。") from None
+        if not allow_missing_index:
+            raise Refused("缺少当前模板的证据目录或 index.json。") from None
+    return {"headers": rows, "source_sha256": stamp, "manifest_present": found, "status": STATUS,
             "label": "只核对文件头和大小。未读取图像内容或报文载荷，不能证明实验结果或来源。"}
