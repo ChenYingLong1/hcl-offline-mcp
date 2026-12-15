@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from bounded import Refused, local_root
+from catalog import DEFAULT_CATALOG, add_catalog_argument, catalog_from_startup
 from hcl_stdio import dispatch
 from local_hcl import add_launch_arguments, configured
 
@@ -23,8 +24,8 @@ TOOL_NAMES = dict(inspect="hcl_inspect", stage="hcl_stage", open="hcl_open_proje
 
 
 class Panel:
-    def __init__(self, workspace, local):
-        self.workspace, self.local = workspace, local
+    def __init__(self, workspace, local, catalog=DEFAULT_CATALOG):
+        self.workspace, self.local, self.catalog = workspace, local, catalog
         self.generated = {}
 
     def execute(self, action, template="demo", project="", report="lab12"):
@@ -33,7 +34,7 @@ class Panel:
         if action in {"inspect", "stage", "report"}:
             parameters["template"] = template
         if action == "stage":
-            inspect = dispatch(self.workspace, self.local, "hcl_inspect", {"template": template})
+            inspect = dispatch(self.workspace, self.local, "hcl_inspect", {"template": template}, self.catalog)
             parameters.update(project=project, source_sha256=inspect["source_sha256"])
         if action == "open":
             if project not in self.generated:
@@ -42,7 +43,7 @@ class Panel:
             parameters.update(project=project, archive_sha256=self.generated[project])
         if action == "report":
             parameters["report"] = report
-        response = dispatch(self.workspace, self.local, name, parameters)
+        response = dispatch(self.workspace, self.local, name, parameters, self.catalog)
         if action == "stage":
             self.generated[project] = response["archive_sha256"]
         return response
@@ -179,9 +180,11 @@ if __name__ == "__main__":
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--menu", action="store_true", help="不用图形界面，显示交互式命令行菜单。")
     add_launch_arguments(parser)
+    add_catalog_argument(parser)
     options = parser.parse_args()
     try:
-        model = Panel(local_root(options.workspace), configured(options))
+        workspace = local_root(options.workspace)
+        model = Panel(workspace, configured(options), catalog_from_startup(workspace, options.catalog_sha256))
         if options.menu:
             terminal(model)
         else:

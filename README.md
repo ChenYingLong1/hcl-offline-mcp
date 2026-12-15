@@ -1,10 +1,27 @@
-# HCL 本机实验助手 · MCP 0.2.1
+# HCL 本机实验助手 · MCP 0.3.0
 
 这是一个通过标准输入输出运行的本地 MCP 服务。它能校验拓扑，按模板重新命名设备、排列坐标，生成 **HCL 格式草稿**，并提供人工打开交接。输出不是实测报告，也不是已经被 HCL 验证可打开的工程。没有安装或注册脚本，不使用 Computer Use，也不点击、键入、剪贴或截取任何 HCL 窗口。
 
 仓库只保存源码、合成样例和自测；按下文步骤可重新生成实验 12、13 的草稿。请在仓库外单独保存真实实验数据；不要用真实工程覆盖示例，也不要提交配置、密钥、截图或抓包。
 
-## 先看两个实验
+## 通用工程
+
+不需要选报告。hcl_catalog 列出离线型号和场景接口；hcl_capabilities 分开标明离线实现、HCL 原生实证、人工操作和不支持的功能。将 example/generic-plan.json 作为 hcl_validate_plan 的 plan 参数，再把同一计划及返回的 plan_sha256 传给 hcl_build。设备标识与坐标可自定，并显式选择每条链路两端的场景接口。VPCS 使用 VPCS_1 等原生标识，人读名称放到可选 label，不写入 .net。生成后仍由 hcl_open_project 校验草稿并准备手动导入，不操作 HCL 窗口。
+
+默认的 MSR36-20、F1090 和 VPCS 是有限子集，不扫描安装列表。若有经核对的真实型号、板卡和端口，可在所选工作区的 catalog/models.json 人工建立扩展，只有启动时显式给出 --catalog-sha256 才读取。禁止覆盖内置型号、传入路径/命令/镜像/凭据、自动推算 CLI 映射。扩展只做声明式离线校验，不能因可解析就声称 HCL 导入成功：
+
+       {
+         "schema": 1, "hcl_format": "5.10.3",
+         "models": [
+           {"model": "VerifiedModelName", "category": "switch",
+            "scene_ports": ["GE_0/1", "XGE_0/2"],
+            "board": {"family": "BoardFamily", "memory_mib": 256}}
+         ]
+       }
+
+示例中的型号和板卡只是占位符；不要把 deviceInfo.ini 的家族名当成设备精确型号或场景口对照。扩展只允许 router、firewall、switch，最多 24 个型号、每型号 128 个场景口，board 与 resource_version 可省略。用户自行核对文件后可用 PowerShell Get-FileHash -Algorithm SHA256 计算指纹。目录变化后必须重新核对；它不代替厂商认证或实际 HCL 导入。
+
+## 可选报告：实验 12 和 13
 
 | 模板 | 草稿中的物理连接 | 需在 HCL 内另行确认 |
 | --- | --- | --- |
@@ -23,7 +40,7 @@
        python -X utf8 -B -c "from importlib.metadata import version;print(version('mcp'))"
        python -X utf8 -B exercise.py
 
-   末行出现 PASS 代表官方 SDK 客户端通过 stdio 测试了八个工具（证据清单不存在时按预期拒绝，启动默认关闭），测试结束后自动清理临时目录。若只想做核心自测，可运行 python -X utf8 -B -m unittest -v，不需要 SDK。
+   末行出现 PASS 代表官方 SDK 客户端通过实际 stdio 测试了通用拓扑与报告两条路径（证据清单不存在时按预期拒绝，启动默认关闭），测试结束后自动清理临时目录。若只想做核心自测，可运行 python -X utf8 -B -m unittest -v，不需要 SDK。
 
 2. 只读检查实验 12。输出中会列出设备、双向连线、孤立设备和模板指纹。
 
@@ -131,7 +148,7 @@ example/lab12-connection-plan.json 是显式端点示例，用于随附 **lab12-
        python -X utf8 -B exercise.py --workspace "$ws" --template lab12 --report lab12
        python -X utf8 -B exercise.py --workspace "$ws" --template lab13 --report lab13
 
-实验 12 的 4 个原始贴图位置：组网（第 3 页）、两端 IPsec SA（第 9 页）、双向连通（第 9 页）、ESP（第 10 页）。拆成 6 个检查项。实验 13 的 6 个原始贴图位置：组网（第 4 页）、两主机 IP 与 L2TP 隧道/会话（第 9 页）、IKE/IPsec SA、连通、ESP（第 10 页）。拆成 9 个检查项。页码基于给定的报告模板，填写后可能变化。
+hcl_report_profiles 可以查看两份可选模板。实验 12 的 4 个原始贴图位置：组网（第 3 页）、两端 IPsec SA（第 9 页）、双向连通（第 9 页）、ESP（第 10 页）。拆成 6 个检查项。实验 13 的 6 个原始贴图位置：组网（第 4 页）、两主机 IP 与 L2TP 隧道/会话（第 9 页）、IKE/IPsec SA、连通、ESP（第 10 页）。拆成 9 个检查项。页码基于给定的报告模板，填写后可能变化。
 
 - topology_draft：合成草稿的设备角色和连线关系匹配；型号与样例是否一致另列，实验 13 的型号仍是样例假设。草稿不是 HCL 截图，也不证实 CLI 端口映射。
 - header_only_metadata：对应文件的首部格式通过。文件完整性、截图真实性和实验指标均未证明。
@@ -139,7 +156,7 @@ example/lab12-connection-plan.json 是显式端点示例，用于随附 **lab12-
 
 ## 验证范围和剩余限制
 
-服务不会读取设备配置、启动虚拟机、接入桥接、执行设备命令、截屏、改动原工程或填实验结果。应用启动是另外明确启用且受限的功能。若需真实截图，请在 HCL 中自行保存实际窗口原图。已观察到 HCL 5.10.3 拒绝中文工程标识；旧版 ASCII 草稿可导入设备，但 HCL 丢弃了其 GE 连线声明。0.2.1 尚未证明能在原生画布显示连线，也没有验证设备启动、控制台或实验结果。草稿故意不含虚拟磁盘、硬件镜像、真实 MAC、绝对路径和历史配置。
+服务不会读取设备配置、启动虚拟机、接入桥接、执行设备命令、截屏、改动原工程或填实验结果。应用启动是另外明确启用且受限的功能。若需真实截图，请在 HCL 中自行保存实际窗口原图。如果你使用的 HCL 提供 [Snapshot workspace](https://knowledge-jp.h3c.com/EnclosureTechDoc/ziliao/16962377876896.pdf#page=46)，可手工导出画布；它不代替控制台截图。已观察到 HCL 5.10.3 拒绝中文工程标识；旧版 ASCII 草稿可导入设备，但 HCL 丢弃了其 GE 连线声明。随后仅为两个 F1090 补入原生实证的板型 slot0 = F1060 768，并使用新 ASCII 工程名；本机 HCL 5.10.3 真正显示 5 个节点、4 条连线，原生保存保留 8 条互反声明。这一验证只覆盖已测试拓扑，不包括设备启动、CLI 接口映射、连通性或实验结果。草稿故意不含虚拟磁盘、硬件镜像、真实 MAC、绝对路径和历史配置。
 
 只对本机受信任、由自己独占的工作区使用。运行时不要并发替换目录或文件。拒绝硬链接输入、符号链接、重解析点、上级目录、保留文件名和覆盖操作；先将完整字节写入同目录临时文件并回读，再以不覆盖的方式发布。突然断电或强制结束可能留下 .part，不能把它当成草稿。本机 Windows 的文件标识检查、目录锁与发布动作仍需实机验证；Linux 验收不能替代 Windows。不要为排错而关闭上述检查。
 

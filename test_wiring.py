@@ -116,10 +116,10 @@ class Wiring(unittest.TestCase):
         self.blank()
         source=t.source
         count=0
-        def changed(root,template):
+        def changed(root,template,*extra):
             nonlocal count
             count += 1
-            graph,stamp=source(root,template)
+            graph,stamp=source(root,template,*extra)
             return graph, ("0"*64 if count>1 else stamp)
         with mock.patch.object(t,"source",side_effect=changed),self.assertRaises(Refused):
             self.add()

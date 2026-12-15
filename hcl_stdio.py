@@ -10,22 +10,36 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
 from bounded import Refused, local_root, require
+from catalog import DEFAULT_CATALOG, add_catalog_argument, catalog_from_startup
+from capabilities import matrix
+from plan import build, validate_plan
 import topology
 from report_checklist import checklist
+from report_profiles import LABS, PLACEHOLDERS
 from handoff import open_project
 from local_hcl import add_launch_arguments, configured
 
-TOOL = Server("hcl-offline", version="0.2.1")
+TOOL = Server("hcl-offline", version="0.3.0")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
 
 HASH = {"type": "string", "pattern": "^[a-f0-9]{64}$"}
 PROJECT = {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,47}$"}
-SCENE_PORT = {"type": "string", "pattern": r"^GE_0/(?:[0-9]|[1-5][0-9]|6[0-3])$"}
+MODEL = {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"}
+SCENE_PORT = {"type": "string", "pattern": r"^(?:M-GE|FGE|XGE|HGE|GE|FE)_(?:0|[1-9][0-9]?)/(?:0|[1-9][0-9]{0,2})$"}
 CONNECTIONS = {"type": "array", "minItems": 1, "maxItems": 32, "items": {
     "type": "object", "properties": {"a_node": ID, "a_port": SCENE_PORT, "b_node": ID, "b_port": SCENE_PORT},
     "required": ["a_node", "a_port", "b_node", "b_port"], "additionalProperties": False}}
+
+COORD = {"type": "integer", "minimum": -99999, "maximum": 99999}
+DEVICE = {"type": "object", "properties": {"name": PROJECT, "model": MODEL, "x": COORD, "y": COORD,
+          "label": {"type": "string", "minLength": 1, "maxLength": 48}},
+          "required": ["name", "model"], "additionalProperties": False}
+PLAN = {"type": "object", "properties": {
+    "project": PROJECT, "devices": {"type": "array", "minItems": 1, "maxItems": 64, "items": DEVICE},
+    "links": {**CONNECTIONS, "minItems": 0, "maxItems": 256},
+}, "required": ["project", "devices", "links"], "additionalProperties": False}
 
 
 def definition(name, description, extra=None, required=(), writes=False, template=True):
@@ -38,6 +52,15 @@ def definition(name, description, extra=None, required=(), writes=False, templat
 
 
 TOOLS = [
+
+    definition("hcl_catalog", "列出离线目录中明确核验的型号声明、场景端口及来源。不枚举活动设备或猜测 CLI 映射。",
+               {"model": MODEL}, template=False),
+    definition("hcl_capabilities", "查看项目、拓扑、模拟器和证据四类功能及其已核验边界。", template=False),
+    definition("hcl_validate_plan", "预检独立新拓扑的设备、场景端口及显式连线；返回计划指纹，不写文件。",
+               {"plan": PLAN}, ("plan",), template=False),
+    definition("hcl_build", "按刚预检的计划指纹，写入新的隔离拓扑草稿。不会启动或导入到 HCL。",
+               {"plan": PLAN, "plan_sha256": HASH}, ("plan", "plan_sha256"), writes=True, template=False),
+    definition("hcl_report_profiles", "列出可选实验报告核对模板；通用拓扑不依赖这些模板。", template=False),
     definition("hcl_inspect", "读取隔离模板；校验两类节点、清单和每条连线的反向声明。返回源指纹。"),
     definition("hcl_stage", "按源指纹生成不覆盖的 HCL 格式草稿 ZIP，不导入或启动。项目名为输出文件名。",
                {"source_sha256": HASH,
@@ -49,7 +72,7 @@ TOOLS = [
                ("source_sha256", "project", "links"), writes=True),
     definition("hcl_evidence_headers", "按模板对应的本地 index.json 只核对 PNG/PCAP/PCAPNG 的首部与大小，不认定实测成功。"),
     definition("hcl_report_checklist", "按原始实验12/13模板的贴图位置给出拓扑草稿、证据头信息或待实测状态，不代做实验。",
-               {"report": {"type": "string", "enum": ["lab12", "lab13"]}}, ("report",)),
+               {"report": {"type": "string", "enum": list(LABS)}}, ("report",)),
     definition("hcl_status", "查询已核对的 Windows 标准 HCL 进程、可见顶层窗口或停用状态；不读取窗口内容。",
                template=False),
     definition("hcl_launch", "仅在服务启动时人工启用，且校验安装目录和已核对的标准 EXE 后尝试启动；不运行 NoAdmin、不允许指定程序或参数、不提权。",
@@ -59,11 +82,12 @@ TOOLS = [
 ]
 DISPATCH = {"hcl_inspect": topology.inspect, "hcl_stage": topology.stage,
             "hcl_evidence_headers": topology.evidence, "hcl_report_checklist": checklist,
-            "hcl_open_project": open_project, "hcl_connect": topology.connect}
+            "hcl_open_project": open_project, "hcl_connect": topology.connect,
+            "hcl_validate_plan": validate_plan, "hcl_build": build}
 SCHEMAS = {spec.name: spec.inputSchema for spec in TOOLS}
 
 
-def dispatch(workspace, local, name, arguments):
+def dispatch(workspace, local, name, arguments, catalog=DEFAULT_CATALOG):
     """Single strict boundary shared by stdio MCP and the local user panel."""
     require(name in SCHEMAS, "未提供此工具。")
     try:
@@ -74,7 +98,19 @@ def dispatch(workspace, local, name, arguments):
         return local.handle()
     if name == "hcl_launch":
         return local.handle(launch=True)
-    return DISPATCH[name](workspace, **arguments)
+    if name == "hcl_catalog":
+        overview = catalog.inventory()
+        if "model" in arguments:
+            overview["models"] = [catalog.get(arguments["model"]).public()]
+        return overview
+    if name == "hcl_capabilities":
+        return matrix(catalog)
+    if name == "hcl_report_profiles":
+        return {"optional": True, "profiles": [
+            {"id": name, "title": LABS[name][0], "placeholder_count": len(PLACEHOLDERS[name])}
+            for name in LABS
+        ]}
+    return DISPATCH[name](workspace, **arguments, catalog=catalog)
 
 
 @TOOL.list_tools()
@@ -85,7 +121,7 @@ async def list_tools():
 @TOOL.call_tool()
 async def call(name, arguments):
     try:
-        result = dispatch(WORKSPACE, LOCAL, name, arguments)
+        result = dispatch(WORKSPACE, LOCAL, name, arguments, CATALOG)
         return types.CallToolResult(content=[types.TextContent(
             type="text", text=json.dumps(result, ensure_ascii=False, indent=2))],
             structuredContent=result, isError=False)
@@ -105,9 +141,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="HCL offline draft tools; stdio only")
     parser.add_argument("--workspace", type=Path, required=True)
     add_launch_arguments(parser)
+    add_catalog_argument(parser)
     args = parser.parse_args()
     try:
         WORKSPACE, LOCAL = local_root(args.workspace), configured(args)
+        CATALOG = catalog_from_startup(WORKSPACE, args.catalog_sha256)
     except Refused as error:
         parser.error(str(error))
     asyncio.run(main())

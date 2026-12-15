@@ -10,13 +10,14 @@ import sys
 import zipfile
 
 from bounded import Refused, folder, project_id, require
-from topology import (DISCLAIMER, LIMIT, STAGE_LABEL, STATUS, digest, draft, fingerprint,
+from catalog import DEFAULT_CATALOG
+from topology import (DISCLAIMER, GENERAL_SCOPE, LIMIT, STAGE_LABEL, STATUS, digest, draft, fingerprint,
                       loads, make_archive, parse)
 
 MAX_ARCHIVE = 2 * LIMIT + 48 * 1024
 
 
-def read_draft(staged, project, sha256):
+def read_draft(staged, project, sha256, catalog=DEFAULT_CATALOG):
     project_id(project)
     raw, _ = staged.read(project + ".zip", MAX_ARCHIVE)
     require(digest(raw) == sha256, "草稿指纹不一致，请从 hcl_stage 获取该 ZIP 的新指纹。")
@@ -38,12 +39,12 @@ def read_draft(staged, project, sha256):
     keys = {"label", "status", "scope", "source_sha256", "draft_sha256", "files", "device_count", "link_count"}
     require(type(manifest) is dict and set(manifest) == keys
             and manifest["status"] == STATUS and manifest["label"] == STAGE_LABEL
-            and manifest["scope"] == DISCLAIMER and isinstance(manifest["source_sha256"], str)
+            and manifest["scope"] in (DISCLAIMER, GENERAL_SCOPE) and isinstance(manifest["source_sha256"], str)
             and re.fullmatch(r"[a-f0-9]{64}", manifest["source_sha256"])
             and manifest["draft_sha256"] == fingerprint(net, project_json)
             and manifest["files"] == {net_name: digest(net), "project.json": digest(project_json)},
             "草稿清单包含外来字段或与内部文件不一致。")
-    graph = parse(net, project_json)
+    graph = parse(net, project_json, catalog)
     require(graph.project == project and type(manifest["device_count"]) is int
             and type(manifest["link_count"]) is int and manifest["device_count"] == len(graph.nodes)
             and manifest["link_count"] == len(graph.edges),
@@ -77,11 +78,11 @@ def publish_directory(staged, pending, target):
         raise OSError(error, os.strerror(error))
 
 
-def open_project(root, project, archive_sha256):
+def open_project(root, project, archive_sha256, *, catalog=DEFAULT_CATALOG):
     files = {}
     project_id(project)
     with folder(root, "staged") as staged:
-        files, manifest = read_draft(staged, project, archive_sha256)
+        files, manifest = read_draft(staged, project, archive_sha256, catalog)
         pending = "handoff-" + secrets.token_hex(12)
         location = pending if staged.fd is not None else staged.path / pending
         os.mkdir(location, 0o700, dir_fd=staged.fd)

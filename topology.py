@@ -11,14 +11,15 @@ import zlib
 from dataclasses import dataclass
 
 from bounded import Refused, folder, key, project_id, require
+from catalog import Catalog, DEFAULT_CATALOG, SCENE, port_key
 
 LIMIT = 512 * 1024
-MODELS = {"MSR36-20": "router", "F1090": "firewall", "VPCS": "host"}
-AVAILABLE = {"MSR36-20": {0, 1, 2}, "F1090": {0, 1, 2, 3, 13, 14, 15}, "VPCS": {1}}
+# Previous manifest label remains accepted for files already staged by v0.2.x.
 DISCLAIMER = ("离线拓扑草稿。GE_0/n 仅指场景标签，不证明与设备命令行接口一一对应；"
               "F1090 的 G1/0/1 和 G1/0/2 映射未验证，LAC、LNS 的 MSR36-20 型号为样例假设。")
-PORT = re.compile(r"GE_0/(?:[0-9]|[1-5][0-9]|6[0-3])")
-NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?", re.ASCII)
+GENERAL_SCOPE = "离线拓扑草稿。场景标签、型号和板卡声明不是 CLI 映射、已安装设备或 HCL 实机导入证据。"
+PORT = SCENE
+NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,4})(?:\.\d{1,17})?", re.ASCII)
 VBOX = "[vbox 127.0.0.1:16600]"
 NONVM = "[Non-vBox-DATA]"
 STATUS = "offline_only_not_imported_not_booted_not_measured"
@@ -70,6 +71,7 @@ class Graph:
     nodes: dict
     edges: list
     resources: dict
+    catalog: Catalog = DEFAULT_CATALOG
 
     def summary(self):
         occupied = {name: set() for name in self.nodes}
@@ -78,17 +80,17 @@ class Graph:
             occupied[b].add(q)
         inventory = [{"name": name, "model": node["model"], "section": node["section"],
                       "device_id": node.get("device_id"), "x": node["x"], "y": node["y"],
-                      "allowed_scene_ports": [f"GE_0/{n}" for n in sorted(AVAILABLE[node["model"]])],
-                      "occupied_scene_ports": sorted(occupied[name])}
+                      "allowed_scene_ports": list(self.catalog.get(node["model"]).ports),
+                      "occupied_scene_ports": sorted(occupied[name], key=port_key)}
                      for name, node in self.nodes.items()]
         return {"project": self.project, "devices": inventory, "device_count": len(inventory),
                 "link_count": len(self.edges), "links": self.edges,
                 "unlinked": [name for name in self.nodes if not any(
                     name in (a, b) for a, _, b, _ in self.edges)],
-                "reciprocal": True, "status": STATUS, "scope": DISCLAIMER}
+                "reciprocal": True, "status": STATUS, "scope": GENERAL_SCOPE, "catalog_sha256": self.catalog.sha256}
 
 
-def parse_net(net):
+def parse_net(net, catalog=DEFAULT_CATALOG):
     lines = [line.strip() for line in decode(net).splitlines() if line.strip()]
     require(1 < len(lines) <= 3500 and lines[0] == "version = 5.10.3",
             "只支持 version = 5.10.3 的拓扑子集。")
@@ -112,7 +114,7 @@ def parse_net(net):
         if match:
             model, name = match.groups()
             key(name)
-            require(model in MODELS and (model == "VPCS") == (group == "Non-vBox-DATA"), err)
+            require(catalog.get(model).section == group, err)
             require(len(nodes) < 64 and name.casefold() not in seen, "节点过多或重名。")
             seen.add(name.casefold())
             current = name
@@ -125,7 +127,7 @@ def parse_net(net):
             require(field not in global_fields, err)
             if group == "vbox":
                 require((field == "udp" and val == "10000")
-                        or (field == "workingdir" and val in {"", "."}), err)
+                        or (field == "workingdir" and val in {"", ".", "None"}), err)
             else:
                 require(field in {"m11", "m12", "m21", "m22", "dx", "dy"}
                         and NUMBER.fullmatch(val), err)
@@ -152,7 +154,7 @@ def parse_net(net):
             node[field] = float(val)
         elif field == "symbol" and node["model"] == val == "VPCS":
             node[field] = val
-        elif field == "slot0" and node["model"] == "MSR36-20" and val == "MSR36 384":
+        elif field == "slot0" and val == catalog.get(node["model"]).slot0:
             node[field] = val
         elif field == "bridge_mac" and group == "vbox":
             require(re.fullmatch(r"(?:[0-9a-fA-F]{2}-){5}[0-9a-fA-F]{2}", val), err)
@@ -167,14 +169,14 @@ def parse_net(net):
     for here, there in peers.items():
         require(there[0] in nodes, "远端节点不存在。")
         require(peers.get(there) == here, "链路反向声明缺失、端口不一致或远端端口被复用。")
-        require(int(here[1].split("/")[1]) in AVAILABLE[nodes[here[0]]["model"]],
+        require(here[1] in catalog.get(nodes[here[0]]["model"]).ports,
                 "该型号在此原型中不支持此场景端口。")
     return nodes, sorted([*a, *b] for a, b in peers.items() if a < b)
 
 
-def parse(net, info):
+def parse(net, info, catalog=DEFAULT_CATALOG):
     require(0 < len(net) <= LIMIT and 0 < len(info) <= LIMIT, "工程文本大小超限。")
-    nodes, edges = parse_net(net)
+    nodes, edges = parse_net(net, catalog)
     data = loads(info)
     require(type(data) is dict and set(data) == {"projectInfo", "deviceInfoList"},
             "工程描述仅接受 projectInfo 与 deviceInfoList。")
@@ -193,19 +195,20 @@ def parse(net, info):
         require(n in nodes and n not in by_name and nodes[n]["model"] == device["resourceModel"],
                 "project.json 与 .net 的设备名称或型号不匹配。")
         model = nodes[n]["model"]
-        category = device.get("resourceCategory", MODELS[model])
+        profile = catalog.get(model)
+        category = device.get("resourceCategory", profile.category)
         version = device.get("resourceVersion", "")
-        require(category == MODELS[model] and isinstance(version, str)
-                and re.fullmatch(r"[A-Za-z0-9_-]{0,20}", version)
+        require(category == profile.category and isinstance(version, str)
+                and re.fullmatch(r"[A-Za-z0-9_-]{0,24}", version)
                 and device.get("configPath", "") == "", "设备类别、版本或配置引用不符合安全子集。")
         by_name[n] = {"resourceName": n, "resourceModel": model, "resourceCategory": category,
                       "resourceVersion": version, "configPath": ""}
     require(all(n in by_name for n, node in nodes.items() if node["model"] != "VPCS"),
             "project.json 缺少虚拟设备。")
-    return Graph(name, nodes, edges, by_name)
+    return Graph(name, nodes, edges, by_name, catalog)
 
 
-def source(root, template):
+def source(root, template, catalog=DEFAULT_CATALOG):
     with folder(root, "templates", template) as selected:
         names = selected.names()
         require(len(names) == 2 and "project.json" in names,
@@ -214,11 +217,11 @@ def source(root, template):
         require(filename.endswith(".net"), "缺少 .net 工程文本。")
         net, _ = selected.read(filename, LIMIT)
         info, _ = selected.read("project.json", LIMIT)
-    return parse(net, info), fingerprint(net, info)
+    return parse(net, info, catalog), fingerprint(net, info)
 
 
-def inspect(root, template):
-    graph, stamp = source(root, template)
+def inspect(root, template, *, catalog=DEFAULT_CATALOG):
+    graph, stamp = source(root, template, catalog)
     return dict(graph.summary(), source_sha256=stamp)
 
 
@@ -265,7 +268,7 @@ def draft(graph, project, layout, rename):
     metadata = {"projectInfo": {"name": project}, "deviceInfoList": [
         dict(item, resourceName=names[n]) for n, item in graph.resources.items()]}
     info = dump(metadata)
-    check = parse(net, info)
+    check = parse(net, info, graph.catalog)
     want = sorted(list(min((names[a], p, names[b], q), (names[b], q, names[a], p)))
                   for a, p, b, q in graph.edges)
     require(check.edges == want and {n: v["model"] for n, v in check.nodes.items()} ==
@@ -289,34 +292,47 @@ def make_archive(name, net, info, manifest):
     return ready
 
 
-def write_stage(root, template, stamp, project, graph, layout, rename):
+def publish_graph(root, stamp, project, graph, layout, rename, guard=None):
+    # Use the reviewed board profile only in a new draft, never in a live project.
+    nodes = {}
+    for name, old in graph.nodes.items():
+        node = dict(old)
+        slot = graph.catalog.get(node["model"]).slot0
+        if slot is not None:
+            node.setdefault("slot0", slot)
+        nodes[name] = node
+    graph = Graph(graph.project, nodes, graph.edges, graph.resources, graph.catalog)
     net, info, check = draft(graph, project, layout, rename)
     manifest = {
         "label": STAGE_LABEL,
-        "status": STATUS, "scope": DISCLAIMER, "source_sha256": stamp, "draft_sha256": fingerprint(net, info),
+        "status": STATUS, "scope": GENERAL_SCOPE, "source_sha256": stamp, "draft_sha256": fingerprint(net, info),
         "device_count": len(check.nodes), "link_count": len(check.edges),
         "files": {project + ".net": digest(net), "project.json": digest(info)}}
     payload = make_archive(project, net, info, manifest)
-    require(source(root, template)[1] == stamp, "生成时模板已变化，未发布。")
+    if guard is not None:
+        require(guard() == stamp, "生成时模板已变化，未发布。")
     with folder(root, "staged") as dest:
         dest.publish(project + ".zip", payload)
     return dict(check.summary(), artifact="staged/" + project + ".zip", archive_sha256=digest(payload),
                 source_sha256=stamp, draft_sha256=manifest["draft_sha256"], label=manifest["label"])
 
 
-def stage(root, template, source_sha256, project, layout="preserve", rename=None):
+def write_stage(root, template, stamp, project, graph, layout, rename):
+    return publish_graph(root, stamp, project, graph, layout, rename,
+                         guard=lambda: source(root, template, graph.catalog)[1])
+
+
+def stage(root, template, source_sha256, project, layout="preserve", rename=None, *, catalog=DEFAULT_CATALOG):
     project_id(project)
-    graph, stamp = source(root, template)
+    graph, stamp = source(root, template, catalog)
     require(stamp == source_sha256, "源模板已变化，请重新检查后再生成。")
     return write_stage(root, template, stamp, project, graph, layout, {} if rename is None else rename)
 
 
-def connect(root, template, source_sha256, project, links):
-    """Stage explicit scene-port declarations on a NEW topology-only copy."""
-    project_id(project)
-    require(type(links) is list and 1 <= len(links) <= 32, "请明确指定 1–32 条链路。")
-    graph, stamp = source(root, template)
-    require(stamp == source_sha256, "源模板已变化，请重新检查后再连线。")
+def merge_links(graph, links, *, new_limit=32, allow_empty=False):
+    """Shared link validator for planned and template-derived drafts."""
+    require(type(links) is list and (0 if allow_empty else 1) <= len(links) <= new_limit,
+            "链路条数不受支持。请显式指定两端，不会自动选接口。")
     used = {(node, port) for a, p, b, q in graph.edges for node, port in ((a, p), (b, q))}
     planned_edges = []
     for link in links:
@@ -327,15 +343,24 @@ def connect(root, template, source_sha256, project, links):
         require(a in graph.nodes and b in graph.nodes and a != b, "拒绝不存在的设备或设备自连。")
         for node, port in ((a, p), (b, q)):
             require(isinstance(port, str) and PORT.fullmatch(port),
-                    "需要 HCL 场景端口 GE_0/n，不能用设备 CLI 接口代替。")
-            require(int(port.split("/")[1]) in AVAILABLE[graph.nodes[node]["model"]],
+                    "需要目录中的 HCL 场景端口标签，不能使用设备 CLI 接口代替。")
+            require(port in graph.catalog.get(graph.nodes[node]["model"]).ports,
                     "该型号的场景端口未列入支持范围，未自动选择其他端口。")
             require((node, port) not in used,
                     "端口已占用，或输入重复/反向重复了同一接口。没有改动源模板。")
             used.add((node, port))
         planned_edges.append(list(min((a, p, b, q), (b, q, a, p))))
     require(len(graph.edges) + len(planned_edges) <= 256, "超出支持的链路数量。")
-    staged = Graph(graph.project, graph.nodes, sorted(graph.edges + planned_edges), graph.resources)
+    staged = Graph(graph.project, graph.nodes, sorted(graph.edges + planned_edges), graph.resources, graph.catalog)
+    return staged, planned_edges
+
+
+def connect(root, template, source_sha256, project, links, *, catalog=DEFAULT_CATALOG):
+    """Stage explicit scene-port declarations on a NEW topology-only copy."""
+    project_id(project)
+    graph, stamp = source(root, template, catalog)
+    require(stamp == source_sha256, "源模板已变化，请重新检查后再连线。")
+    staged, planned_edges = merge_links(graph, links)
     result = write_stage(root, template, stamp, project, staged, "preserve", {})
     result.update(
         status="offline_connections_staged", runtime_status=STATUS,
@@ -383,8 +408,8 @@ def media_header(name, raw, size):
 MEDIA_HEADER_BYTES = {".png": 33, ".pcap": 24, ".pcapng": 28}
 
 
-def evidence(root, template, *, allow_missing_index=False, expected_stamp=None):
-    _, stamp = source(root, template)
+def evidence(root, template, *, allow_missing_index=False, expected_stamp=None, catalog=DEFAULT_CATALOG):
+    _, stamp = source(root, template, catalog)
     require(expected_stamp is None or stamp == expected_stamp, "源模板已变化，请重新检查。")
     rows = []
     reading_index = True

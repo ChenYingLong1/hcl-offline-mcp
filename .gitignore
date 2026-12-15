@@ -52,3 +52,6 @@ Thumbs.db
 !/example/templates/lab13/project.json
 !/example/templates/lab12-unwired/lab12-unwired.net
 !/example/templates/lab12-unwired/project.json
+
+# User-pinned local catalog is runtime data, not part of distributed source
+/catalog/

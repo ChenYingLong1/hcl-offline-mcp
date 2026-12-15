@@ -1,0 +1,12 @@
+{
+  "project": "Router-Workbench",
+  "devices": [
+    {"name": "VPCS_1", "model": "VPCS", "label": "左终端", "x": 100, "y": 160},
+    {"name": "RouterA", "model": "MSR36-20", "x": 300, "y": 160},
+    {"name": "VPCS_2", "model": "VPCS", "label": "右终端", "x": 500, "y": 160}
+  ],
+  "links": [
+    {"a_node": "VPCS_1", "a_port": "GE_0/1", "b_node": "RouterA", "b_port": "GE_0/0"},
+    {"a_node": "RouterA", "a_port": "GE_0/1", "b_node": "VPCS_2", "b_port": "GE_0/1"}
+  ]
+}

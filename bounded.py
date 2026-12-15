@@ -178,7 +178,7 @@ def fixed_directory(path):
 
 @contextmanager
 def folder(root, area, template=None):
-    require(area in {"templates", "evidence", "staged"}, "非法目录。")
+    require(area in {"templates", "evidence", "staged", "catalog"}, "非法目录。")
     path = local_root(root) / area
     if template is not None:
         path /= key(template)

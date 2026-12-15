@@ -18,7 +18,8 @@ import topology
 
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
-         "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect"}
+         "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect", "hcl_catalog", "hcl_capabilities",
+         "hcl_validate_plan", "hcl_build", "hcl_report_profiles"}
 
 
 def ensure(ok, message):
@@ -77,6 +78,29 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
         ensure(not before.isError, before.content[0].text)
         src = before.structuredContent
         if selftest:
+            all_models = await s.call_tool("hcl_catalog", {})
+            ensure(not all_models.isError and len(all_models.structuredContent["models"]) >= 3,
+                   "离线型号目录未就绪")
+            caps = await s.call_tool("hcl_capabilities", {})
+            ensure(not caps.isError and set(caps.structuredContent["groups"]) ==
+                   {"project", "design", "simulator", "evidence"}, "能力边界不完整")
+            generic = json.loads((HERE / "example" / "generic-plan.json").read_bytes())
+            preflight = await s.call_tool("hcl_validate_plan", {"plan": generic})
+            ensure(not preflight.isError and preflight.structuredContent["status"] == "offline_plan_validated",
+                   "独立计划预检未通过")
+            plan_sha = preflight.structuredContent["plan_sha256"]
+            denied = await s.call_tool("hcl_build", {"plan": generic, "plan_sha256": "0" * 64})
+            ensure(denied.isError, "不匹配的计划指纹未拒绝")
+            built = await s.call_tool("hcl_build", {"plan": generic, "plan_sha256": plan_sha})
+            ensure(not built.isError and built.structuredContent["status"] == "offline_plan_staged",
+                   "通用拓扑草稿未生成")
+            target = root/"staged"/(generic["project"]+".zip")
+            actual = built.structuredContent
+            matrix = [tuple(row[k] for k in ("a_node","a_port","b_node","b_port")) for row in generic["links"]]
+            independently_verify(target, actual, matrix)
+            profiles = await s.call_tool("hcl_report_profiles", {})
+            ensure(not profiles.isError and profiles.structuredContent["optional"], "报告应保持可选")
+            print("通用目录/能力边界/计划预检通过；未选报告也可生成草稿。")
             for mode in ("hcl_status", "hcl_launch"):
                 not_enabled = await s.call_tool(mode, {})
                 ensure(not not_enabled.isError and not_enabled.structuredContent["status"]
