@@ -19,8 +19,9 @@ from report_checklist import checklist
 from report_profiles import LABS, PLACEHOLDERS
 from handoff import open_project
 from local_hcl import add_launch_arguments, configured
+from lifecycle import DeviceAction, handoff as device_handoff
 
-TOOL = Server("hcl-offline", version="0.3.1")
+TOOL = Server("hcl-offline", version="0.3.2")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
@@ -99,6 +100,10 @@ TOOLS = [
     definition("hcl_evidence_headers", "按模板对应的本地 index.json 只核对 PNG/PCAP/PCAPNG 的首部与大小，不认定实测成功。"),
     definition("hcl_report_checklist", "按原始实验12/13模板的贴图位置给出拓扑草稿、证据头信息或待实测状态，不代做实验。",
                {"report": {"type": "string", "enum": list(LABS)}}, ("report",)),
+    definition("hcl_device_handoff", "只读核对校验过的隔离草稿中的指定设备，列出人工启停、配置界面/CLI或核对状态步骤。不操作任何设备。",
+               {"project": PROJECT, "archive_sha256": HASH, "device": PROJECT,
+                "action": {"type": "string", "enum": [a.value for a in DeviceAction], "default": "status"}},
+               ("project", "archive_sha256", "device"), template=False),
     definition("hcl_status", "查询已核对的 Windows 标准 HCL 进程、可见顶层窗口或停用状态；不读取窗口内容。",
                template=False),
     definition("hcl_launch", "仅在服务启动时人工启用，且校验安装目录和已核对的标准 EXE 后尝试启动；不运行 NoAdmin、不允许指定程序或参数、不提权。",
@@ -110,7 +115,8 @@ DISPATCH = {"hcl_inspect": topology.inspect, "hcl_stage": topology.stage,
             "hcl_evidence_headers": topology.evidence, "hcl_report_checklist": checklist,
             "hcl_open_project": open_project, "hcl_connect": topology.connect,
             "hcl_validate_plan": validate_plan, "hcl_build": build,
-            "hcl_config_preview": config_preview, "hcl_config_export": config_export}
+            "hcl_config_preview": config_preview, "hcl_config_export": config_export,
+            "hcl_device_handoff": device_handoff}
 SCHEMAS = {spec.name: spec.inputSchema for spec in TOOLS}
 
 

@@ -19,7 +19,7 @@ import topology
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
          "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect", "hcl_catalog", "hcl_capabilities",
-         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export"}
+         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export", "hcl_device_handoff"}
 
 
 def ensure(ok, message):
@@ -96,6 +96,14 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
                    "通用拓扑草稿未生成")
             target = root/"staged"/(generic["project"]+".zip")
             actual = built.structuredContent
+            for op in ("status", "start", "stop", "configure", "open_cli"):
+                device = await s.call_tool("hcl_device_handoff", {"project": generic["project"],
+                    "archive_sha256": actual["archive_sha256"], "device": "RouterA", "action": op})
+                ensure(not device.isError and device.structuredContent["status"] == "manual_required"
+                       and device.structuredContent["execution_performed"] is False
+                       and device.structuredContent["device_runtime_status"] == "unknown_unobserved",
+                       "没有原生适配器却返回设备状态或操作成功")
+            print("启停/配置诊断：5 种请求均只返回人工交接，未操作真实设备。")
             matrix = [tuple(row[k] for k in ("a_node","a_port","b_node","b_port")) for row in generic["links"]]
             independently_verify(target, actual, matrix)
             profiles = await s.call_tool("hcl_report_profiles", {})

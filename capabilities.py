@@ -4,7 +4,7 @@ from catalog import VERSION
 
 def matrix(catalog):
     return {
-        "api_version": "0.3.1", "hcl_format_subset": VERSION,
+        "api_version": "0.3.2", "hcl_format_subset": VERSION,
         "local_registry_enabled": catalog.registry_sha256 is not None,
         "states": {
             "implemented_offline": "可用 MCP，验证的是声明、文件与输出边界，不是运行状态。",
@@ -40,8 +40,9 @@ def matrix(catalog):
                 {"id": "standard_windows_application", "status": "verified_platform_behavior",
                  "tools": ["hcl_status", "hcl_launch"],
                  "evidence": "固定的标准 Windows EXE 已测得错误 740，并正确返回人工启动；不自动提权，不切换 NoAdmin。"},
-                {"id": "native_device_boot_and_console", "status": "manual_required",
-                 "scope": "不提供远程控制、私有协议、设备命令、桥接或实网测试。"},
+                {"id": "native_device_boot_stop_and_configuration_surfaces", "status": "manual_required",
+                 "tools":["hcl_device_handoff"],
+                 "scope": "只定位隔离草稿内的模拟设备并提供步骤。没有已核验的语义控件；不能开始/停止模拟设备、打开配置/CLI、确认实际设备状态。"},
                 {"id": "device_cli_and_network_endpoints", "status": "unsupported"},
             ],
             "evidence": [

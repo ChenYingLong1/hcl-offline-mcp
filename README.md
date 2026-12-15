@@ -1,4 +1,4 @@
-# HCL 本机实验助手 · MCP 0.3.1
+# HCL 本机实验助手 · MCP 0.3.2
 
 这是一个通过标准输入输出运行的本地 MCP 服务。它能校验拓扑，按模板重新命名设备、排列坐标，生成 **HCL 格式草稿**，并提供人工打开交接。输出不是实测报告，也不是已经被 HCL 验证可打开的工程。没有安装或注册脚本，不使用 Computer Use，也不点击、键入、剪贴或截取任何 HCL 窗口。
 
@@ -20,6 +20,14 @@
        }
 
 示例中的型号和板卡只是占位符；不要把 deviceInfo.ini 的家族名当成设备精确型号或场景口对照。扩展只允许 router、firewall、switch，最多 24 个型号、每型号 128 个场景口，board 与 resource_version 可省略。用户自行核对文件后可用 PowerShell Get-FileHash -Algorithm SHA256 计算指纹。目录变化后必须重新核对；它不代替厂商认证或实际 HCL 导入。
+
+## 启停、设备属性与 CLI：核对和人工交接
+
+hcl_device_handoff 接受 project、archive_sha256、device，可选 action 为 status、start、stop、configure 或 open_cli。只认本工具生成、指纹一致且确实含这台设备的隔离拓扑。设备节点找不到或指纹不是当前文件时拒绝。所有请求都返回 manual_required 和 unknown_unobserved，绝不假装已经打开窗口、启动/停止或轮询到设备状态。工具也不调用 hcl_launch。
+
+当前 HCL 原生界面只有可见窗格，不暴露经过验证的稳定设备语义控件；没有接入正式设备控制接口。本版本不使用鼠标/键盘模拟、窗口消息注入、模拟器私有命令、虚拟机管理绕行或真实网络管理。若未来提供受信任语义接口，也要确认正确的隔离工程实例、节点、操作前状态与操作后状态；只读契约目前没有后端。
+
+按 [H3C 的设备右键说明](https://knowledge-jp.h3c.com/EnclosureTechDoc/ziliao/16962377876896.pdf#page=60)，在已确认的隔离工程只右键目标节点：停止时可选「启动」，运行时可选「停止」，运行后如支持可选「启动 CLI」。Configure 是设备属性；对 MSR36-20 不等同于配置路由或接口。虚拟 PC 的 IPv4 配置按 [厂商虚拟 PC 配置说明](https://knowledge-jp.h3c.com/EnclosureTechDoc/ziliao/16962377876896.pdf#page=52)需完全启动后打开对应面板。MCP 的文件预览不代替这些操作，也不通过连线颜色判断设备在线。
 
 ## 设备配置：预览后导出，不在线执行
 
