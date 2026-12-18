@@ -1,8 +1,36 @@
-# HCL 离线拓扑助手 · MCP 0.1.1
+# HCL Offline MCP｜H3C Cloud Lab 离线拓扑助手
 
-这是一个通过标准输入输出运行的本地 MCP 服务。它能校验拓扑，按模板重新命名设备、排列坐标，并生成 **HCL 格式草稿**。输出不是实测报告，也不是已经被 HCL 验证可打开的工程。没有安装或注册脚本，不使用 Computer Use，不会操作任何窗口。
+在启动 H3C Cloud Lab（HCL）之前，检查设备、接口和连线，再从模板生成一份不会覆盖原文件的拓扑草稿。工具以本地 MCP 标准输入输出（stdio）运行，不监听网络端口，也不需要启动 HCL 来完成检查。
 
-仓库只保存源码、合成样例和自测；按下文步骤可重新生成实验 12、13 的草稿。请在仓库外单独保存真实实验数据；不要用真实工程覆盖示例，也不要提交配置、密钥、截图或抓包。
+## 现在能做什么
+
+| 工具 | 用途 |
+| --- | --- |
+| `hcl_inspect` | 检查设备、接口占用和双向连线，返回源模板指纹。 |
+| `hcl_stage` | 根据模板生成草稿 ZIP，支持改设备名和重排布局，不改变连线。 |
+| `hcl_evidence_headers` | 检查手工提供的 PNG、PCAP、PCAPNG 文件头及大小，不解码图片或读取报文。 |
+| `hcl_report_checklist` | 列出实验 12、13 需要人工核对的取证项，不代填实测结果。 |
+
+默认分支 `main`（v0.1.1）支持 HCL 5.10.3 的部分拓扑格式。**草稿不等于已验证可在 HCL 打开的工程；场景端口也不等于设备 CLI 接口。** 默认分支不操作窗口，不启动设备，不执行配置命令，不截图或抓包。
+
+[实验分支 `windows-mcp-coordination`](../../tree/windows-mcp-coordination) 另有显式连线、设备配置文本草稿和 Windows 交接诊断，未合并到 `main`。启动 HCL 应用与启动设备是两回事；设备启停、配置执行和截图抓包尚未在实机验收。
+
+## 快速开始
+
+在 Windows PowerShell 中进入仓库根目录。推荐 Python 3.11 或更新版本。首次安装依赖通常需要联网；随后检查合成拓扑可以离线进行。
+
+```powershell
+python -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r .\requirements.txt
+& $py -X utf8 -B .\exercise.py
+$ws = (Get-Item .\example).FullName
+& $py -X utf8 -B .\exercise.py --workspace "$ws" --template demo --project Demo-01
+```
+
+`PASS` 只代表本地 MCP 自测通过。草稿输出为 `example/staged/Demo-01.zip`，重复生成请换项目名。接入支持 stdio 的客户端时，将启动入口设为 `hcl_stdio.py`，不是 `exercise.py`。下文提供具体参数与格式说明。
+
+请只在有权使用的隔离模拟环境中操作，不将真实工程、账户、配置、截图或抓包放进此仓库。本项目独立于 H3C，不附带 H3C 软件或设备镜像；目前未声明开源许可证。
 
 ## 先看两个实验
 
