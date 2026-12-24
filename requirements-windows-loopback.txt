@@ -1,0 +1,2 @@
+# Optional: the isolated, read-only Windows process collector, not required for offline tools.
+psutil==7.2.2; sys_platform == "win32"

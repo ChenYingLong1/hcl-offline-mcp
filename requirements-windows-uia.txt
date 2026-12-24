@@ -1,0 +1,1 @@
+comtypes==1.4.13; sys_platform == "win32"

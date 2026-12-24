@@ -1,0 +1,11 @@
+version = 5.10.3
+[vbox 127.0.0.1:16600]
+    udp = 10000
+    [[MSR36-20 R1]]
+        device_id = 1
+        slot0 = MSR36 384
+        x = 260.0
+        y = 100.0
+        z = 5.0
+[Non-vBox-DATA]
+    m11 = 1.0

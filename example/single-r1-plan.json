@@ -1,0 +1,5 @@
+{
+  "project": "MCPFlowR1",
+  "devices": [{"name":"R1","model":"MSR36-20","x":260,"y":100}],
+  "links": []
+}

@@ -1,0 +1,18 @@
+{
+ "projectInfo": {
+  "name": "MCPFlowR1",
+  "path": "MCPFlowR1",
+  "visibility": "2",
+  "introduction": "",
+  "label": []
+ },
+ "deviceInfoList": [
+  {
+   "resourceName": "R1",
+   "resourceCategory": "路由器",
+   "resourceModel": "MSR36-20",
+   "resourceVersion": "CMW7.1.064-R0821P11",
+   "configPath": "DeviceConfig\\R1.cfg"
+  }
+ ]
+}

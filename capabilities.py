@@ -4,13 +4,15 @@ from catalog import VERSION
 
 def matrix(catalog):
     return {
-        "api_version": "0.3.3", "hcl_format_subset": VERSION,
+        "api_version": "0.4.7", "hcl_format_subset": VERSION,
         "local_registry_enabled": catalog.registry_sha256 is not None,
         "states": {
             "implemented_offline": "可用 MCP，验证的是声明、文件与输出边界，不是运行状态。",
             "validated_hcl_gui": "仅记录这项已观察到的原生 HCL GUI 证据，不推广到其他型号或版本。",
             "verified_platform_behavior": "真实系统行为，不是设备启动或工程导入证明。",
             "manual_required": "必须由人操作或确认；MCP 不替你完成。",
+            "experimental_pinned_asinvoker": "可选普通权限模式，仅核验本服务所启动的固定程序和可证明归属的主窗口。",
+            "experimental_windows_uia": "可选本机 UIA 实现，未通过真实 HCL 验收；证据不完整就停止。",
             "unsupported": "本版本不提供这个操作，也不使用替代控制或规避手段。",
         },
         "groups": {
@@ -39,14 +41,23 @@ def matrix(catalog):
             "simulator": [
                 {"id": "standard_windows_application", "status": "verified_platform_behavior",
                  "tools": ["hcl_status", "hcl_launch"],
-                 "evidence": "固定的标准 Windows EXE 已测得错误 740，并正确返回人工启动；不自动提权，不切换 NoAdmin。"},
+                 "evidence": "旧版实机观察到固定标准 EXE 返回 740。新版本可选的双重选择 UAC 路径仅经模拟测试，不自动切换 NoAdmin 或提升 MCP。"},
+                {"id":"noadmin_windows_application","status":"experimental_pinned_asinvoker",
+                 "tools":["hcl_launch","hcl_status"],
+                 "scope":"显式选择固定启动器；可额外校验由本次启动器直接派生的固定 GUI 才确认 Workspace。不提权，不认领手动实例。"},
                 {"id": "native_device_boot_stop_and_configuration_surfaces", "status": "manual_required",
                  "tools":["hcl_device_handoff"],
                  "scope": "只定位隔离草稿内的模拟设备并提供步骤。没有已核验的语义控件；不能开始/停止模拟设备、打开配置/CLI、确认实际设备状态。"},
+                {"id":"isolated_device_window","status":"experimental_windows_uia","tools":["hcl_open_device_window"],
+                 "scope":"属性或控制台；不启设备、不键入命令。仅真实窗口核验才是成功，默认不启用。"},
+                {"id":"isolated_single_r1_cycle","status":"experimental_windows_uia","tools":["hcl_r1_smoke_run"],
+                 "scope":"仅固定单 R1、0 链路；读回离线 384MB 预置、单机启停；共享终端不自动输入，受控观察固定只读命令的新响应；不提供在线写配置。"},
                 {"id": "host_windows_mcp_bridge", "status": "unsupported",
                  "tools": ["hcl_windows_bridge_status"],
                  "scope": "仅本地主机协调契约和合成测试；可信原生像素观察、目标绑定点击尚未接入。"},
-                {"id": "device_cli_and_network_endpoints", "status": "unsupported"},
+                {"id":"single_r1_private_loopback_experiment","status":"experimental_windows_uia","tools":["hcl_r1_smoke_run"],
+                 "scope":"专用启动开关和单设备工作区；Oracle VM 读回离线内存，不读属性窗、不在线配置。启停返回异常后仅核对本次证据、不重试。只连接确证归属的本机控制台执行一条白名单查询。不代表实机已通过。"},
+                {"id": "device_cli_and_network_endpoints", "status": "unsupported", "scope":"不提供通用设备CLI、任意目标或主机网络操作。"},
             ],
             "evidence": [
                 {"id": "metadata_only", "status": "implemented_offline", "tools": ["hcl_evidence_headers"]},

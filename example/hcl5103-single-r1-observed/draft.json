@@ -1,0 +1,14 @@
+{
+  "deviceInfoList": [
+    {
+      "configPath": "",
+      "resourceCategory": "router",
+      "resourceModel": "MSR36-20",
+      "resourceName": "R1",
+      "resourceVersion": ""
+    }
+  ],
+  "projectInfo": {
+    "name": "MCPFlowR1"
+  }
+}

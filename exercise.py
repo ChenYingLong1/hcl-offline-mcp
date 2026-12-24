@@ -19,7 +19,8 @@ import topology
 HERE = Path(__file__).absolute().parent
 NAMES = {"hcl_inspect", "hcl_stage", "hcl_evidence_headers", "hcl_report_checklist",
          "hcl_status", "hcl_launch", "hcl_open_project", "hcl_connect", "hcl_catalog", "hcl_capabilities",
-         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export", "hcl_device_handoff", "hcl_windows_bridge_status"}
+         "hcl_validate_plan", "hcl_build", "hcl_report_profiles", "hcl_config_preview", "hcl_config_export", "hcl_device_handoff", "hcl_windows_bridge_status", "hcl_open_device_window", "hcl_r1_smoke_run"}
+EXPECTED_VERSION = "0.4.7"
 
 
 def ensure(ok, message):
@@ -69,7 +70,8 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
         args=["-X", "utf8", "-B", str(HERE / "hcl_stdio.py"), "--workspace", str(root)])
     async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
         init = await s.initialize()
-        ensure(init.serverInfo.name == "hcl-offline", "握手失败")
+        ensure(init.serverInfo.name == "hcl-offline" and init.serverInfo.version == EXPECTED_VERSION,
+               "握手失败或服务版本不符")
         tools = (await s.list_tools()).tools
         ensure({t.name for t in tools} == NAMES and len(tools) == len(NAMES), "工具列表不符")
         print("MCP stdio:", init.protocolVersion, init.serverInfo.name, init.serverInfo.version)
@@ -82,7 +84,7 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
             ensure(not all_models.isError and len(all_models.structuredContent["models"]) >= 3,
                    "离线型号目录未就绪")
             caps = await s.call_tool("hcl_capabilities", {})
-            ensure(not caps.isError and set(caps.structuredContent["groups"]) ==
+            ensure(not caps.isError and caps.structuredContent["api_version"] == EXPECTED_VERSION and set(caps.structuredContent["groups"]) ==
                    {"project", "design", "simulator", "evidence"}, "能力边界不完整")
             generic = json.loads((HERE / "example" / "generic-plan.json").read_bytes())
             preflight = await s.call_tool("hcl_validate_plan", {"plan": generic})
@@ -104,6 +106,38 @@ async def run(root, template, project, selftest=False, headers=False, report=Non
                        and device.structuredContent["device_runtime_status"] == "unknown_unobserved",
                        "没有原生适配器却返回设备状态或操作成功")
             print("启停/配置诊断：5 种请求均只返回人工交接，未操作真实设备。")
+            win_args = {"project":generic["project"], "archive_sha256":actual["archive_sha256"]}
+            ready = await s.call_tool("hcl_open_project", win_args)
+            ensure(not ready.isError, "隔离交接目录准备失败")
+            for k in ("properties", "cli"):
+                blocked = await s.call_tool("hcl_open_device_window", {**win_args, "device":"RouterA", "kind":k,"probe_only":True})
+                ensure(not blocked.isError and blocked.structuredContent["reason"]=="experimental_control_disabled"
+                       and not blocked.structuredContent["verified"], "默认模式不应操作桌面")
+            invalid = await s.call_tool("hcl_open_device_window", {**win_args, "device":"RouterA", "kind":"cli", "command":"anything"})
+            ensure(invalid.isError, "窗口操作不能接受设备命令")
+            smoke_args = {"project":"MCPFlowR1","archive_sha256":"4e9d9dd8ad6b17989a7640f4fa3096fac0fa4cf578e6d0338e8aa2507b79ae59","device":"R1"}
+            one = json.loads((HERE / "example" / "single-r1-plan.json").read_bytes())
+            plan_reply = await s.call_tool("hcl_validate_plan", {"plan":one})
+            ensure(not plan_reply.isError,"单 R1 草稿预检失败")
+            staged = await s.call_tool("hcl_build", {"plan":one,"plan_sha256":plan_reply.structuredContent["plan_sha256"]})
+            ensure(not staged.isError and staged.structuredContent["archive_sha256"]==smoke_args["archive_sha256"]
+                   and staged.structuredContent["links"]==[], "单 R1 草稿无法复现或出现额外连线")
+            receipt = await s.call_tool("hcl_open_project", {"project":smoke_args["project"],"archive_sha256":smoke_args["archive_sha256"]})
+            ensure(not receipt.isError and receipt.structuredContent["status"]=="manual_open_required","单 R1 交接失败或误报自动导入")
+            dormant = await s.call_tool("hcl_r1_smoke_run", {**smoke_args, "command":"display version"})
+            ensure(not dormant.isError and dormant.structuredContent["status"]=="blocked"
+                   and dormant.structuredContent["reason"]=="r1_smoke_disabled"
+                   and not dormant.structuredContent["runtime_verified"]
+                   and not any(dormant.structuredContent["requests"].values()),"默认设置不能操作单路由器流程")
+            loop_off = await s.call_tool("hcl_r1_smoke_run", {**smoke_args,"cli_mode":"loopback","command":"display version"})
+            loop_result=loop_off.structuredContent or {}
+            ensure(loop_off.isError or (loop_result.get("status")=="blocked" and not any(loop_result.get("requests",{}).values())),
+                   "默认服务不得在回环模式触及设备或端口")
+            for extra in ({"command":"help"},{"cli_mode":"unrestricted"},{"native_pair_sha256":"not-a-hash"},
+                          {"cli_mode":"loopback","port":9999},{"cli_mode":"loopback","host":"127.0.0.1"}):
+                ensure((await s.call_tool("hcl_r1_smoke_run",dict(smoke_args,**extra))).isError,
+                       "单路由器接口不得接受白名单外的请求")
+            print("R1 自测：工具已注册；默认禁用、拒绝非预设查询和错误指纹，无现场操作。")
             bridge = await s.call_tool("hcl_windows_bridge_status", {})
             ensure(not bridge.isError and not bridge.structuredContent["runtime_verified"]
                    and bridge.structuredContent["registered_action_tools"]==[],

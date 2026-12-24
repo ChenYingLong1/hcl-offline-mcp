@@ -21,8 +21,10 @@ from handoff import open_project
 from local_hcl import add_launch_arguments, configured
 from lifecycle import DeviceAction, handoff as device_handoff
 from windows_bridge import bridge_status
+from device_window import open_device_window
+from r1_smoke import smoke_run, COMMANDS as R1_COMMANDS
 
-TOOL = Server("hcl-offline", version="0.3.3")
+TOOL = Server("hcl-offline", version="0.4.7")
 ID = {"type": "string", "minLength": 1, "maxLength": 48,
       "pattern": r"^[A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff-]{0,47}$"}
 
@@ -105,11 +107,23 @@ TOOLS = [
                {"project": PROJECT, "archive_sha256": HASH, "device": PROJECT,
                 "action": {"type": "string", "enum": [a.value for a in DeviceAction], "default": "status"}},
                ("project", "archive_sha256", "device"), template=False),
+    definition("hcl_open_device_window", "仅在指定隔离工程，按设备名打开属性或运行设备的 CLI；可只读探测。不启动设备、不输入或保存配置。",
+               {"project": PROJECT, "archive_sha256": HASH, "device": PROJECT,
+                "kind": {"type":"string","enum":["properties","cli"]},
+                "probe_only":{"type":"boolean","default":False},"native_pair_sha256":HASH},
+               ("project","archive_sha256","device","kind"),writes=True,template=False),
+    definition("hcl_r1_smoke_run", "默认禁用。仅限固定无连线单 R1 工程。loopback 通过绑定的 Oracle 虚机核对预置内存，不读属性窗；需要单独宿主开关。只执行白名单本机诊断查询，核对新响应后才请求停止。Qt 属性和共享终端仍按原方式核验，不自动发回车；cli_mode=observe_operator 用于观察操作者输入。不是在线写配置。失败后请检查 cleanup。",
+               {"project":PROJECT, "archive_sha256":HASH, "device":PROJECT,
+                "native_pair_sha256":HASH, "command":{"type":"string","enum":list(R1_COMMANDS)},
+                "cli_mode":{"type":"string","enum":["auto","observe_operator","loopback"],"default":"auto"}},
+               ("project","archive_sha256","device"),writes=True,template=False),
     definition("hcl_windows_bridge_status", "只读查看 Windows MCP 协作的信任条件；本服务不接收坐标或执行真启停。",
                template=False),
-    definition("hcl_status", "查询已核对的 Windows 标准 HCL 进程、可见顶层窗口或停用状态；不读取窗口内容。",
+    definition("hcl_status", "查询服务选择且已核对的 Windows HCL 进程、可见顶层窗口或停用状态；不读取窗口内容。",
                template=False),
-    definition("hcl_launch", "仅在服务启动时人工启用，且校验安装目录和已核对的标准 EXE 后尝试启动；不运行 NoAdmin、不允许指定程序或参数、不提权。",
+    definition("hcl_launch", "按服务固定的 standard 或 noadmin 程序请求启动及观察窗口。NoAdmin 从不请求UAC。不会输入命令或启动设备。",
+               {"wait_seconds":{"type":"integer","minimum":0,"maximum":12,"default":0},
+                "request_uac":{"type":"boolean","default":False}},
                writes=True, template=False),
     definition("hcl_open_project", "只核对本工具的草稿 ZIP，生成隔离交接目录并返回 .net 的人工打开指引。不会替你选文件或声称已导入。",
                {"project": PROJECT, "archive_sha256": HASH}, ("project", "archive_sha256"), writes=True, template=False),
@@ -133,7 +147,17 @@ def dispatch(workspace, local, name, arguments, catalog=DEFAULT_CATALOG):
     if name == "hcl_status":
         return local.handle()
     if name == "hcl_launch":
+        if arguments.get("wait_seconds") or arguments.get("request_uac"):
+            return local.launch_and_wait(arguments.get("wait_seconds",0),request_uac=arguments.get("request_uac",False))
         return local.handle(launch=True)
+    if name in ("hcl_open_device_window","hcl_r1_smoke_run"):
+        from r1_local_consent import operation
+        with operation(workspace,local,name,arguments,catalog) as pinned:
+            if pinned is not None and "native_pair_sha256" not in arguments:
+                arguments={**arguments,"native_pair_sha256":pinned}
+            if name=="hcl_open_device_window":
+                return open_device_window(workspace,local,**arguments,catalog=catalog)
+            return smoke_run(workspace,local,**arguments,catalog=catalog)
     if name == "hcl_windows_bridge_status":
         return bridge_status()
     if name == "hcl_catalog":
@@ -179,10 +203,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="HCL offline draft tools; stdio only")
     parser.add_argument("--workspace", type=Path, required=True)
     add_launch_arguments(parser)
+    parser.add_argument("--enable-r1-smoke",action="store_true",help="允许在固定的单 R1 隔离工程运行一次有界的原生窗口流程。")
+    parser.add_argument("--enable-r1-loopback", action="store_true", help="仅允许这次宿主新开的单 R1，使用本轮已核验的本地模拟器控制台和固定只读查询；默认关闭。")
     add_catalog_argument(parser)
     args = parser.parse_args()
     try:
         WORKSPACE, LOCAL = local_root(args.workspace), configured(args)
+        require(not args.enable_r1_smoke or (LOCAL.enable_device_windows and LOCAL.profile=="noadmin" and LOCAL.gui_pin),
+                "--enable-r1-smoke 还需显式启用设备窗口、NoAdmin 和固定同源 GUI。")
+        require(not args.enable_r1_loopback or (args.enable_r1_smoke and LOCAL.r1_session_root is not None),
+                "--enable-r1-loopback 只在同一临时宿主 --allow-r1-session-workspace + --enable-r1-smoke 下允许。")
+        LOCAL.enable_r1_smoke=args.enable_r1_smoke
+        LOCAL.enable_r1_loopback=args.enable_r1_loopback
         CATALOG = catalog_from_startup(WORKSPACE, args.catalog_sha256)
     except Refused as error:
         parser.error(str(error))
